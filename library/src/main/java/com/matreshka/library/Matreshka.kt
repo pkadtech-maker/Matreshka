@@ -39,14 +39,39 @@ data class CubeStyle(
  val shadowElevation: Dp = 6.dp,
  val textAlignment: TextAlign = TextAlign.Start,
  val popupGap: Dp = 8.dp,
- val popupDirection: CubePopupDirection = CubePopupDirection.DOWN
+ val popupDirection: CubePopupDirection = CubePopupDirection.DOWN,
+ val dark: Boolean = false
 ) {
  val shape get() = RoundedCornerShape(cornerRadius)
- val childBackgroundColor get() = androidx.compose.ui.graphics.lerp(backgroundColor, Color.White, 0.30f)
+ val childBackgroundColor get() = androidx.compose.ui.graphics.lerp(backgroundColor, Color.White, if(dark) 0.09f else 0.30f)
  val surfaceColor get() = childBackgroundColor
 }
 
 val LocalCubeStyle = compositionLocalOf { CubeStyle() }
+private val LocalMatreshkaDark = compositionLocalOf { false }
+
+/** Library-owned light/dark color schemes for nested Matreshka cubes. */
+@Composable fun MatreshkaTheme(dark:Boolean=false, content:@Composable ()->Unit) {
+ val colors=if(dark)darkColorScheme(
+  primary=Color(0xFF93C5FD),onPrimary=Color(0xFF102537),
+  secondary=Color(0xFFB3C8DF),onSecondary=Color(0xFF14283E),
+  background=Color(0xFF10151C),onBackground=Color(0xFFE9EEF4),
+  surface=Color(0xFF17202B),onSurface=Color(0xFFE9EEF4),
+  surfaceVariant=Color(0xFF253340),onSurfaceVariant=Color(0xFFCED9E5),
+  secondaryContainer=Color(0xFF273747),onSecondaryContainer=Color(0xFFDEEBF8)
+ ) else lightColorScheme(
+  primary=Color(0xFF245F9D),onPrimary=Color.White,
+  background=Color(0xFFF7F8FA),onBackground=Color(0xFF17212D),
+  surface=Color(0xFFF7F8FA),onSurface=Color(0xFF17212D),
+  surfaceVariant=Color(0xFFE2E8F0),onSurfaceVariant=Color(0xFF334155),
+  secondaryContainer=Color(0xFFDCEBF7),onSecondaryContainer=Color(0xFF172F44)
+ )
+ MaterialTheme(colorScheme=colors) {
+  CompositionLocalProvider(LocalMatreshkaDark provides dark) {
+   Surface(color=colors.background,modifier=Modifier.fillMaxSize()) { content() }
+  }
+ }
+}
 
 private val CubeCornerShape = RoundedCornerShape(10.dp)
 
@@ -117,7 +142,8 @@ data class Cube(
  val inherited=LocalCubeStyle.current
  val style=inherited.copy(
   backgroundColor=m?.color?.takeUnless { it==Color.Unspecified } ?: if(m!=null && inherited.backgroundColor!=Color.Unspecified) inherited.childBackgroundColor else inherited.backgroundColor.takeUnless { it==Color.Unspecified } ?: MaterialTheme.colorScheme.surface,
-  contentColor=inherited.contentColor.takeUnless { it==Color.Unspecified } ?: LocalContentColor.current,
+  contentColor=inherited.contentColor.takeUnless { it==Color.Unspecified } ?: MaterialTheme.colorScheme.onSurface,
+  dark=LocalMatreshkaDark.current,
   textAlignment=c.format.align
  )
  val forced=top && back!=null && (override ?: m?.fullscreen ?: false)
@@ -149,7 +175,7 @@ data class Cube(
       var dy=0f
       detectVerticalDragGestures(onDragStart={dy=0f},onVerticalDrag={change,amount->change.consume();dy+=amount},onDragEnd={if(dy>30.dp.toPx()) setExpanded(true) else if(dy< -30.dp.toPx()) setExpanded(false)})
      } else Modifier
-     Fit(c.title ?: c.name,c.format,gesture.padding(8.dp))
+     Fit(c.title ?: c.name,c.format,gesture.padding(8.dp),color=style.contentColor)
     }
    }
    if(m!=null) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -159,7 +185,7 @@ data class Cube(
      Box {
       IconButton(onClick={menuOpen=true},modifier=Modifier.size(48.dp)) {
        Canvas(Modifier.size(20.dp).semantics { contentDescription="Mat controls" }) {
-        for(y in listOf(.2f,.5f,.8f)) drawCircle(Color.DarkGray,1.7.dp.toPx(),androidx.compose.ui.geometry.Offset(size.width/2,size.height*y))
+        for(y in listOf(.2f,.5f,.8f)) drawCircle(style.contentColor,1.7.dp.toPx(),androidx.compose.ui.geometry.Offset(size.width/2,size.height*y))
        }
       }
       if(menuOpen) Popup(
@@ -177,7 +203,7 @@ data class Cube(
     }
     if(showExpand || back!=null) IconButton(onClick={ menuOpen=false; if(top) back?.invoke() else open(Cube.Action("Full screen",c.name,fullscreen=true)) },modifier=Modifier.size(48.dp)) {
      androidx.compose.foundation.Canvas(Modifier.size(20.dp).semantics { contentDescription=if(top) "Restore cube" else "Expand cube" }) {
-      val w=size.width; val h=size.height; val a=w*.32f; val b=w*.12f; val ink=Color.DarkGray
+      val w=size.width; val h=size.height; val a=w*.32f; val b=w*.12f; val ink=style.contentColor
       for(x in listOf(1f,-1f)) for(y in listOf(1f,-1f)) {
        val cx=w/2+x*(if(top) b else w/2-b); val cy=h/2+y*(if(top) b else h/2-b)
        val sign=if(top) 1f else -1f
@@ -231,8 +257,9 @@ data class Cube(
 
 
 @Composable private fun MatChevron(up:Boolean,double:Boolean,description:String) {
+ val ink=MaterialTheme.colorScheme.onSurface
  Canvas(Modifier.size(20.dp).semantics { contentDescription=description }) {
-  val ink=Color.DarkGray
+
   val dy=size.height*.20f*(if(up) 1f else -1f)
   for(center in if(double) listOf(.33f,.67f) else listOf(.5f)) {
    val y=size.height*center-dy/2

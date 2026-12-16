@@ -30,3 +30,11 @@ An unspecified Mat color defaults to its parent's effective background mixed 30%
 
 ## Unified control surfaces
 CubeStyle.surfaceColor is the standard background for independent control surfaces: inputs, selectors, preview panels and floating menus. It equals childBackgroundColor (30% toward white from the owning Mat). A selector and its dropdown use the same owning style and surfaceColor, without applying the lightening twice. Stationary controls do not require a shadow; floating controls use shadowElevation. Custom widgets explicitly consume the inherited style. Explicit developer overrides remain possible.
+
+## Light and dark appearance
+
+Theme is a library-level design context, not a Cube function. Wrap the application tree with `MatreshkaTheme(dark = enabled) { rootCube.Show() }`. Changes to `enabled` recompose colors without recreating the application's business services or changing the functional Cube tree.
+
+The wrapper supplies Material 3 colors to controls and a consistent background/content color. Cubes with unspecified Mat colors inherit these theme colors; explicit Mat colors always take precedence. In light mode, inherited child surfaces continue to lighten 30% toward white. In dark mode, inherited child surfaces lighten only 9% to preserve a dark visual hierarchy and readable floating menus. Built-in header/navigation icons use theme-aware contrast. Custom widgets can consume `LocalCubeStyle.current` and Material 3 colors as before.
+
+The Matreshka library does not persist the user's choice: the application owns the dark-mode setting and may store or export it with its own configuration.

@@ -19,6 +19,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +29,24 @@ import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+enum class CubePopupDirection { DOWN, UP, LEFT, RIGHT }
+
+data class CubeStyle(
+ val backgroundColor: Color = Color.Unspecified,
+ val contentColor: Color = Color.Unspecified,
+ val cornerRadius: Dp = 10.dp,
+ val shadowElevation: Dp = 6.dp,
+ val textAlignment: TextAlign = TextAlign.Start,
+ val popupGap: Dp = 8.dp,
+ val popupDirection: CubePopupDirection = CubePopupDirection.DOWN
+) {
+ val shape get() = RoundedCornerShape(cornerRadius)
+ val childBackgroundColor get() = androidx.compose.ui.graphics.lerp(backgroundColor, Color.White, 0.30f)
+ val surfaceColor get() = childBackgroundColor
+}
+
+val LocalCubeStyle = compositionLocalOf { CubeStyle() }
 
 private val CubeCornerShape = RoundedCornerShape(10.dp)
 
@@ -40,9 +61,9 @@ data class Cube(
  val format: Format = Format()
 ) {
  enum class Part { TITLE, BUTTON, DATA, CHILDREN }
- data class Format(val font: FontFamily = FontFamily.Default, val align: TextAlign = TextAlign.Center, val minSp: Int = 10, val maxSp: Int = 20)
+ data class Format(val font: FontFamily = FontFamily.Default, val align: TextAlign = TextAlign.Start, val minSp: Int = 10, val maxSp: Int = 20)
  enum class ExpandControl { AUTO, ALWAYS, NEVER }
- data class Mat(val fullscreen: Boolean = false, val width: Float = 1f, val height: Float? = null, val position: Alignment = Alignment.TopCenter, val color: Color = Color.Gray, val transparency: Int = 0, val collapsible: Boolean = false, val initiallyExpanded: Boolean = true, val expandControl: ExpandControl = ExpandControl.AUTO, val collapseControl: ExpandControl = ExpandControl.AUTO)
+ data class Mat(val fullscreen: Boolean = false, val width: Float = 1f, val height: Float? = null, val position: Alignment = Alignment.TopCenter, val color: Color = Color.Unspecified, val transparency: Int = 0, val collapsible: Boolean = false, val initiallyExpanded: Boolean = true, val expandControl: ExpandControl = ExpandControl.AUTO, val collapseControl: ExpandControl = ExpandControl.AUTO)
  data class Action(val text: String, val target: String? = null, val background: (suspend () -> Unit)? = null, val fullscreen: Boolean? = null) {
   init { require((target != null) xor (background != null)) }
  }
@@ -93,6 +114,12 @@ data class Cube(
 }
 @Composable private fun Render(c:Cube, open:(Cube.Action)->Unit, override:Boolean?=null, top:Boolean=false, back:(()->Unit)?=null, viewportPx:Int=0, states:MutableMap<String,Boolean>) {
  val m=c.mat
+ val inherited=LocalCubeStyle.current
+ val style=inherited.copy(
+  backgroundColor=m?.color?.takeUnless { it==Color.Unspecified } ?: if(m!=null && inherited.backgroundColor!=Color.Unspecified) inherited.childBackgroundColor else inherited.backgroundColor.takeUnless { it==Color.Unspecified } ?: MaterialTheme.colorScheme.surface,
+  contentColor=inherited.contentColor.takeUnless { it==Color.Unspecified } ?: LocalContentColor.current,
+  textAlignment=c.format.align
+ )
  val forced=top && back!=null && (override ?: m?.fullscreen ?: false)
  val expanded=forced || (states[c.name] ?: m?.initiallyExpanded ?: true)
  val setExpanded:(Boolean)->Unit={ if(!forced) states[c.name]=it }
@@ -114,7 +141,7 @@ data class Cube(
  Box(Modifier.fillMaxWidth().then(if(top) Modifier.fillMaxHeight() else Modifier),contentAlignment=m?.position ?: Alignment.TopCenter) {
   val base=if(m==null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth(if(full) 1f else m.width.coerceIn(.1f,1f))
    .then(if(full && top) Modifier.fillMaxHeight() else if(top && m.height!=null) Modifier.fillMaxHeight(m.height.coerceIn(.1f,1f)) else Modifier)
-   .clip(shape).background(m.color.copy(alpha=1f-m.transparency.coerceIn(0,100)/100f)).padding(8.dp)
+   .clip(shape).background(style.backgroundColor.copy(alpha=1f-m.transparency.coerceIn(0,100)/100f)).padding(8.dp)
   Column(base.onSizeChanged { if(expanded) expandedHeight=it.height }.animateContentSize().then(if(top) Modifier.verticalScroll(rememberScrollState()) else Modifier),verticalArrangement=Arrangement.spacedBy(6.dp)) {
    val header: @Composable ()->Unit = {
     if(c.title!=null || m?.collapsible==true) {
@@ -135,8 +162,13 @@ data class Cube(
         for(y in listOf(.2f,.5f,.8f)) drawCircle(Color.DarkGray,1.7.dp.toPx(),androidx.compose.ui.geometry.Offset(size.width/2,size.height*y))
        }
       }
-      DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false},modifier=Modifier.width(64.dp),offset=DpOffset((-16).dp,8.dp),shape=CubeCornerShape,containerColor=MaterialTheme.colorScheme.surface,tonalElevation=0.dp,shadowElevation=6.dp) {
-       Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+      if(menuOpen) Popup(
+       popupPositionProvider=remember { MatLeftMenuPositionProvider() },
+       onDismissRequest={menuOpen=false},
+       properties=PopupProperties(focusable=true)
+      ) {
+       Surface(shape=style.shape,color=style.surfaceColor.copy(alpha=1f),tonalElevation=0.dp,shadowElevation=style.shadowElevation) {
+       Row(Modifier.padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
     if(m.collapsible && !forced) IconButton(onClick={menuOpen=false;setExpanded(!expanded)},modifier=Modifier.size(48.dp)) {
      MatChevron(expanded,false,if(expanded) "Collapse cube" else "Expand contents")
     }
@@ -156,6 +188,7 @@ data class Cube(
     }
 
        }
+       }
       }
      }
     }
@@ -164,8 +197,8 @@ data class Cube(
     if(part==Cube.Part.TITLE) { if(m==null) header() }
     else if(expanded) when(part) {
      Cube.Part.BUTTON -> c.button?.let { a -> Button(onClick={open(a)},modifier=Modifier.fillMaxWidth(),shape=CubeCornerShape){Fit(a.text,c.format)} }
-     Cube.Part.DATA -> c.data.forEachIndexed { i,d -> key(i){ RenderData(d,c.format) } }
-     Cube.Part.CHILDREN -> c.children.forEach { child -> key(child.name){Render(child,open,viewportPx=viewportPx,states=states)} }
+     Cube.Part.DATA -> c.data.forEachIndexed { i,d -> key(i){ CompositionLocalProvider(LocalCubeStyle provides style) { RenderData(d,c.format) } } }
+     Cube.Part.CHILDREN -> c.children.forEach { child -> key(child.name){CompositionLocalProvider(LocalCubeStyle provides style) { Render(child,open,viewportPx=viewportPx,states=states) }} }
      else -> Unit
     }
    }
@@ -178,7 +211,7 @@ data class Cube(
   is Cube.Data.Input -> {
    var value by rememberSaveable {mutableStateOf(d.initial)}
    Fit(d.label,f)
-   Surface(shape=CubeCornerShape,color=MaterialTheme.colorScheme.surface) {
+   Surface(shape=LocalCubeStyle.current.shape,color=LocalCubeStyle.current.surfaceColor) {
     BasicTextField(value,{value=it;d.onChange(it)},Modifier.fillMaxWidth().padding(12.dp),textStyle=TextStyle(fontFamily=f.font,textAlign=f.align,fontSize=f.maxSp.sp,color=MaterialTheme.colorScheme.onSurface))
    }
   }
@@ -188,7 +221,7 @@ data class Cube(
    Fit(d.label,f)
    Row(verticalAlignment=Alignment.CenterVertically){
     Checkbox(checked,{checked=it})
-    OutlinedTextField(value,{value=it},Modifier.weight(1f),singleLine=true,shape=CubeCornerShape)
+    OutlinedTextField(value,{value=it},Modifier.weight(1f),singleLine=true,shape=LocalCubeStyle.current.shape,colors=OutlinedTextFieldDefaults.colors(focusedContainerColor=LocalCubeStyle.current.surfaceColor,unfocusedContainerColor=LocalCubeStyle.current.surfaceColor))
     Button(onClick={d.onConfirm(checked,value)},shape=CubeCornerShape){Text("OK")}
    }
   }
@@ -209,5 +242,13 @@ data class Cube(
    drawLine(ink,a,b,2.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
    drawLine(ink,b,c,2.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
   }
+ }
+}
+private class MatLeftMenuPositionProvider : PopupPositionProvider {
+ override fun calculatePosition(anchorBounds:IntRect,windowSize:IntSize,layoutDirection:LayoutDirection,popupContentSize:IntSize):IntOffset {
+  val gap=(anchorBounds.width/6).coerceAtLeast(1)
+  val x=(anchorBounds.left-popupContentSize.width-gap).coerceIn(0,(windowSize.width-popupContentSize.width).coerceAtLeast(0))
+  val y=(anchorBounds.top+(anchorBounds.height-popupContentSize.height)/2).coerceIn(0,(windowSize.height-popupContentSize.height).coerceAtLeast(0))
+  return IntOffset(x,y)
  }
 }

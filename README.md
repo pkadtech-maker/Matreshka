@@ -4,6 +4,16 @@
 
 The central rule: **functional structure determines the Cube hierarchy**. A Cube represents an application function, not a generic widget. Build the hierarchy from the functional specification; move, add, or remove Cubes together with their functions.
 
+## Demo screenshots
+
+Real screenshots from the bundled `demo` Android app, captured on the Pixel 9 Pro emulator.
+
+| Main cube | Nested cubes | Fullscreen navigation |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/01-main.png" alt="Matreshka main cube with input fields, switches and sliders" width="260"> | <img src="docs/screenshots/02-nested.png" alt="Matreshka nested cubes with a background operation and retained inputs" width="260"> | <img src="docs/screenshots/03-fullscreen.png" alt="Inner cube expanded to fullscreen" width="260"> |
+
+The demo illustrates functional nesting, scrollable content, built-in title/menu controls, inputs, switches, responsive text and fullscreen Cube navigation.
+
 ## Repository
 
 - `library/` — reusable library (`com.matreshka.library`).

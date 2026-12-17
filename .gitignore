@@ -1,4 +1,4 @@
-﻿.gradle/
+.gradle/
 .idea/
 **/build/
 local.properties
@@ -6,3 +6,4 @@ local.properties
 
 *.log
 build-log.txt
+.kotlin/

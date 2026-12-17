@@ -21,6 +21,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -30,16 +31,22 @@ import kotlinx.coroutines.withContext
 
 enum class CubePopupDirection { DOWN, UP, LEFT, RIGHT }
 
+private val DefaultRowHeight = 56.dp
+
 data class CubeStyle(
  val backgroundColor: Color = Color.Unspecified,
  val contentColor: Color = Color.Unspecified,
  val cornerRadius: Dp = 10.dp,
  val shadowElevation: Dp = 6.dp,
  val textAlignment: TextAlign = TextAlign.Start,
- val popupGap: Dp = 8.dp,
+ val popupGap: Dp = 7.dp,
  val popupDirection: CubePopupDirection = CubePopupDirection.DOWN,
- val dark: Boolean = false
+ val dark: Boolean = false, val rowHeight: Dp = DefaultRowHeight
 ) {
+ fun heightFor(units: Int = 1): Dp { require(units >= 1); return rowHeight * units }
+ /** Shared spacing module S = H/8; every visible gap and padding is N*S. */
+ val spacingUnit: Dp get() = rowHeight / 8f
+ fun spaceFor(units: Int = 1): Dp { require(units >= 0); return spacingUnit * units }
  val shape get() = RoundedCornerShape(cornerRadius)
  val childBackgroundColor get() = androidx.compose.ui.graphics.lerp(backgroundColor, Color.White, if(dark) 0.09f else 0.30f)
  val surfaceColor get() = childBackgroundColor
@@ -50,6 +57,12 @@ private val LocalMatreshkaDark = compositionLocalOf { false }
 
 /** Library-owned light/dark color schemes for nested Matreshka cubes. */
 @Composable fun MatreshkaTheme(dark:Boolean=false, content:@Composable ()->Unit) {
+ CubeThemeScope(dark) {
+  Surface(color=MaterialTheme.colorScheme.background,modifier=Modifier.fillMaxSize()) { content() }
+ }
+}
+
+@Composable private fun CubeThemeScope(dark:Boolean, content:@Composable ()->Unit) {
  val colors=if(dark)darkColorScheme(
   primary=Color(0xFF93C5FD),onPrimary=Color(0xFF102537),
   secondary=Color(0xFFB3C8DF),onSecondary=Color(0xFF14283E),
@@ -66,7 +79,7 @@ private val LocalMatreshkaDark = compositionLocalOf { false }
  )
  MaterialTheme(colorScheme=colors) {
   CompositionLocalProvider(LocalMatreshkaDark provides dark) {
-   Surface(color=colors.background,modifier=Modifier.fillMaxSize()) { content() }
+   CompositionLocalProvider(LocalCubeStyle provides CubeStyle(dark=dark,rowHeight=DefaultRowHeight * (LocalDensity.current.fontScale / 1.3f).coerceAtLeast(1f),popupGap=7.dp * (LocalDensity.current.fontScale / 1.3f).coerceAtLeast(1f)), LocalContentColor provides colors.onSurface) { content() }
   }
  }
 }
@@ -86,7 +99,7 @@ data class Cube(
  enum class Part { TITLE, BUTTON, DATA, CHILDREN }
  data class Format(val font: FontFamily = FontFamily.Default, val align: TextAlign = TextAlign.Start, val minSp: Int = 10, val maxSp: Int = 20)
  enum class ExpandControl { AUTO, ALWAYS, NEVER }
- data class Mat(val fullscreen: Boolean = false, val width: Float = 1f, val height: Float? = null, val position: Alignment = Alignment.TopCenter, val color: Color = Color.Unspecified, val transparency: Int = 0, val collapsible: Boolean = false, val initiallyExpanded: Boolean = true, val expandControl: ExpandControl = ExpandControl.AUTO, val collapseControl: ExpandControl = ExpandControl.AUTO)
+ data class Mat(val fullscreen: Boolean = false, val width: Float = 1f, val height: Float? = null, val position: Alignment = Alignment.TopCenter, val color: Color = Color.Unspecified, val transparency: Int = 0, val collapsible: Boolean = false, val initiallyExpanded: Boolean = true, val expandControl: ExpandControl = ExpandControl.AUTO, val collapseControl: ExpandControl = ExpandControl.AUTO, val dark: Boolean? = null, val collapseToButton: Boolean = false)
  data class Action(val text: String, val target: String? = null, val background: (suspend () -> Unit)? = null, val fullscreen: Boolean? = null) {
   init { require((target != null) xor (background != null)) }
  }
@@ -116,12 +129,20 @@ data class Cube(
    val viewportPx=with(LocalDensity.current){maxHeight.roundToPx()}
    holder.SaveableStateProvider(current.name) {
     Column(Modifier.fillMaxSize()) {
-     if(stack.isNotEmpty() && current.mat==null) TextButton(onClick=back){ Text("Back") }
+     if(stack.isNotEmpty() && current.mat==null) TextButton(onClick=back,modifier=Modifier.height(LocalCubeStyle.current.heightFor())){ Text("Back") }
      Box(Modifier.weight(1f).fillMaxWidth()) { Render(current,open,override,true,back=if(stack.isNotEmpty()) back else null,viewportPx=viewportPx,states=states) }
     }
    }
   }
  }
+}
+
+/** Round content up to the next row without clipping multiline text. */
+private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, constraints ->
+ val row = unit.roundToPx().coerceAtLeast(1)
+ val child = measurable.measure(constraints)
+ val height = (((maxOf(child.height, row) + row - 1) / row) * row).coerceIn(constraints.minHeight,constraints.maxHeight)
+ layout(child.width,height) { child.placeRelative(0,((height-child.height)/2).coerceAtLeast(0)) }
 }
 
 @Composable private fun Fit(value:String, f:Cube.Format, modifier:Modifier=Modifier, color:Color=LocalContentColor.current) {
@@ -136,6 +157,12 @@ data class Cube(
  }
 }
 @Composable private fun Render(c:Cube, open:(Cube.Action)->Unit, override:Boolean?=null, top:Boolean=false, back:(()->Unit)?=null, viewportPx:Int=0, states:MutableMap<String,Boolean>) {
+ val content: @Composable ()->Unit = { RenderBody(c,open,override,top,back,viewportPx,states) }
+ val dark=c.mat?.dark
+ if(dark!=null) CubeThemeScope(dark,content) else content()
+}
+
+@Composable private fun RenderBody(c:Cube, open:(Cube.Action)->Unit, override:Boolean?=null, top:Boolean=false, back:(()->Unit)?=null, viewportPx:Int=0, states:MutableMap<String,Boolean>) {
  val m=c.mat
  val inherited=LocalCubeStyle.current
  val style=inherited.copy(
@@ -147,7 +174,7 @@ data class Cube(
  val forced=top && back!=null && (override ?: m?.fullscreen ?: false)
  val expanded=forced || (states[c.name] ?: m?.initiallyExpanded ?: true)
  val setExpanded:(Boolean)->Unit={ if(!forced) states[c.name]=it }
- val collapsibleChildren=c.children.filter { it.mat?.collapsible==true }
+ val collapsibleChildren=c.children.filter { it.mat?.let { mat -> mat.collapsible || mat.collapseToButton } == true }
  val anyChildExpanded=collapsibleChildren.any { states[it.name] ?: it.mat?.initiallyExpanded ?: true }
  val showGroup=expanded && when(m?.collapseControl) {
   Cube.ExpandControl.ALWAYS -> collapsibleChildren.isNotEmpty()
@@ -165,41 +192,59 @@ data class Cube(
  Box(Modifier.fillMaxWidth().then(if(top) Modifier.fillMaxHeight() else Modifier),contentAlignment=m?.position ?: Alignment.TopCenter) {
   val base=if(m==null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth(if(full) 1f else m.width.coerceIn(.1f,1f))
    .then(if(full && top) Modifier.fillMaxHeight() else if(top && m.height!=null) Modifier.fillMaxHeight(m.height.coerceIn(.1f,1f)) else Modifier)
-   .clip(shape).background(style.backgroundColor.copy(alpha=1f-m.transparency.coerceIn(0,100)/100f)).padding(8.dp)
-  Column(base.onSizeChanged { if(expanded) expandedHeight=it.height }.animateContentSize().then(if(top) Modifier.verticalScroll(rememberScrollState()) else Modifier),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+   .clip(shape).background(style.backgroundColor.copy(alpha=1f-m.transparency.coerceIn(0,100)/100f)).padding(style.spaceFor())
+  Column(base.onSizeChanged { if(expanded) expandedHeight=it.height }.animateContentSize().then(if(top) Modifier.verticalScroll(rememberScrollState()) else Modifier),verticalArrangement=Arrangement.spacedBy(style.spaceFor())) {
    val header: @Composable ()->Unit = {
-    if(c.title!=null || m?.collapsible==true) {
+    if(c.title!=null || m?.collapsible==true || m?.collapseToButton==true) {
      // Root verticalScroll must win vertical drags, even if they begin on a Mat title.
      // Use Compose clickable for a deliberate tap (its built-in touch slop cancels
      // a click when the parent scroll takes over). Never consume drag events here.
      val gesture=if(m?.collapsible==true && !forced) Modifier.clickable { setExpanded(!expanded) } else Modifier
-     Fit(c.title ?: c.name,c.format,gesture.padding(8.dp),color=style.contentColor)
+     Fit(c.title ?: c.name,c.format,gesture.heightOnGrid(style.rowHeight).padding(horizontal=style.spaceFor()),color=style.contentColor)
     }
    }
-   if(m!=null) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-    Box(Modifier.weight(1f)) { if(Cube.Part.TITLE in c.order) header() }
-    if((m.collapsible && !forced) || showGroup || showExpand || back!=null) {
+   // Floating popup visuals use 6S = 42dp, while primary controls remain 1H = 56dp.
+   val popupToolSize=style.spaceFor(6)
+   val popupGapPx=with(LocalDensity.current) { style.popupGap.roundToPx() }
+   // The primary button and its Mat tools are one header surface, not two sibling widgets.
+   // Only the title area toggles expansion; the trailing overflow icon has its own click target.
+   val primaryHeader=m?.collapseToButton==true && !forced
+   if(m!=null) Row(
+    Modifier.fillMaxWidth().then(if(primaryHeader) Modifier.clip(style.shape).background(MaterialTheme.colorScheme.primary) else Modifier),
+    verticalAlignment=Alignment.CenterVertically
+   ) {
+    if(primaryHeader) {
+     Box(
+      Modifier.weight(1f).height(style.heightFor()).clickable { setExpanded(!expanded) }
+       .padding(horizontal=style.spaceFor(2)),
+      contentAlignment=Alignment.CenterStart
+     ) {
+      Fit(c.title ?: c.name,c.format,color=MaterialTheme.colorScheme.onPrimary)
+     }
+    } else Box(Modifier.weight(1f)) { if(Cube.Part.TITLE in c.order) header() }
+    val headerInk=if(primaryHeader) MaterialTheme.colorScheme.onPrimary else style.contentColor
+    if(((m.collapsible || m.collapseToButton) && !forced) || showGroup || showExpand || back!=null) {
      var menuOpen by remember { mutableStateOf(false) }
      Box {
-      IconButton(onClick={menuOpen=true},modifier=Modifier.size(48.dp)) {
+      IconButton(onClick={menuOpen=true},modifier=Modifier.size(style.heightFor())) {
        Canvas(Modifier.size(20.dp).semantics { contentDescription="Mat controls" }) {
-        for(y in listOf(.2f,.5f,.8f)) drawCircle(style.contentColor,1.7.dp.toPx(),androidx.compose.ui.geometry.Offset(size.width/2,size.height*y))
+        for(y in listOf(.2f,.5f,.8f)) drawCircle(headerInk,1.7.dp.toPx(),androidx.compose.ui.geometry.Offset(size.width/2,size.height*y))
        }
       }
       if(menuOpen) Popup(
-       popupPositionProvider=remember { MatLeftMenuPositionProvider() },
+       popupPositionProvider=remember(popupGapPx) { MatLeftMenuPositionProvider(popupGapPx) },
        onDismissRequest={menuOpen=false},
        properties=PopupProperties(focusable=true)
       ) {
        Surface(shape=style.shape,color=style.surfaceColor.copy(alpha=1f),tonalElevation=0.dp,shadowElevation=style.shadowElevation) {
-       Row(Modifier.padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
-    if(m.collapsible && !forced) IconButton(onClick={menuOpen=false;setExpanded(!expanded)},modifier=Modifier.size(48.dp)) {
+       Row(Modifier.padding(horizontal=style.spaceFor()),verticalAlignment=Alignment.CenterVertically) {
+    if((m.collapsible || m.collapseToButton) && !forced) IconButton(onClick={menuOpen=false;setExpanded(!expanded)},modifier=Modifier.size(popupToolSize)) {
      MatChevron(expanded,false,if(expanded) "Collapse cube" else "Expand contents")
     }
-    if(showGroup) IconButton(onClick={menuOpen=false;collapsibleChildren.forEach { states[it.name]=!anyChildExpanded }},modifier=Modifier.size(48.dp)) {
+    if(showGroup) IconButton(onClick={menuOpen=false;collapsibleChildren.forEach { states[it.name]=!anyChildExpanded }},modifier=Modifier.size(popupToolSize)) {
      MatChevron(anyChildExpanded,true,if(anyChildExpanded) "Collapse children" else "Expand children")
     }
-    if(showExpand || back!=null) IconButton(onClick={ menuOpen=false; if(top) back?.invoke() else open(Cube.Action("Full screen",c.name,fullscreen=true)) },modifier=Modifier.size(48.dp)) {
+    if(showExpand || back!=null) IconButton(onClick={ menuOpen=false; if(top) back?.invoke() else open(Cube.Action("Full screen",c.name,fullscreen=true)) },modifier=Modifier.size(popupToolSize)) {
      androidx.compose.foundation.Canvas(Modifier.size(20.dp).semantics { contentDescription=if(top) "Restore cube" else "Expand cube" }) {
       val w=size.width; val h=size.height; val a=w*.32f; val b=w*.12f; val ink=style.contentColor
       for(x in listOf(1f,-1f)) for(y in listOf(1f,-1f)) {
@@ -220,7 +265,7 @@ data class Cube(
    for(part in c.order.distinct()) {
     if(part==Cube.Part.TITLE) { if(m==null) header() }
     else if(expanded) when(part) {
-     Cube.Part.BUTTON -> c.button?.let { a -> Button(onClick={open(a)},modifier=Modifier.fillMaxWidth(),shape=CubeCornerShape){Fit(a.text,c.format)} }
+     Cube.Part.BUTTON -> c.button?.let { a -> Button(onClick={open(a)},modifier=Modifier.fillMaxWidth().height(style.heightFor()),shape=CubeCornerShape){Fit(a.text,c.format)} }
      Cube.Part.DATA -> c.data.forEachIndexed { i,d -> key(i){ CompositionLocalProvider(LocalCubeStyle provides style) { RenderData(d,c.format) } } }
      Cube.Part.CHILDREN -> c.children.forEach { child -> key(child.name){CompositionLocalProvider(LocalCubeStyle provides style) { Render(child,open,viewportPx=viewportPx,states=states) }} }
      else -> Unit
@@ -230,23 +275,26 @@ data class Cube(
  }
 }
 @Composable private fun RenderData(d:Cube.Data,f:Cube.Format) {
+ val style=LocalCubeStyle.current
  when(d) {
-  is Cube.Data.Label -> Fit(d.value(),f)
+  is Cube.Data.Label -> Fit(d.value(),f,Modifier.heightOnGrid(style.rowHeight))
   is Cube.Data.Input -> {
    var value by rememberSaveable {mutableStateOf(d.initial)}
-   Fit(d.label,f)
+   Fit(d.label,f,Modifier.heightOnGrid(style.rowHeight))
    Surface(shape=LocalCubeStyle.current.shape,color=LocalCubeStyle.current.surfaceColor) {
-    BasicTextField(value,{value=it;d.onChange(it)},Modifier.fillMaxWidth().padding(12.dp),textStyle=TextStyle(fontFamily=f.font,textAlign=f.align,fontSize=f.maxSp.sp,color=MaterialTheme.colorScheme.onSurface))
+    Box(Modifier.fillMaxWidth().heightOnGrid(style.rowHeight).padding(horizontal=style.spaceFor(2),vertical=style.spaceFor()),contentAlignment=Alignment.CenterStart) {
+     BasicTextField(value,{value=it;d.onChange(it)},Modifier.fillMaxWidth(),textStyle=TextStyle(fontFamily=f.font,textAlign=f.align,fontSize=f.maxSp.sp,color=MaterialTheme.colorScheme.onSurface))
+    }
    }
   }
   is Cube.Data.Confirm -> {
    var checked by rememberSaveable {mutableStateOf(false)}
    var value by rememberSaveable {mutableStateOf("")}
-   Fit(d.label,f)
+   Fit(d.label,f,Modifier.heightOnGrid(style.rowHeight))
    Row(verticalAlignment=Alignment.CenterVertically){
-    Checkbox(checked,{checked=it})
-    OutlinedTextField(value,{value=it},Modifier.weight(1f),singleLine=true,shape=LocalCubeStyle.current.shape,colors=OutlinedTextFieldDefaults.colors(focusedContainerColor=LocalCubeStyle.current.surfaceColor,unfocusedContainerColor=LocalCubeStyle.current.surfaceColor))
-    Button(onClick={d.onConfirm(checked,value)},shape=CubeCornerShape){Text("OK")}
+    Box(Modifier.height(style.heightFor()),contentAlignment=Alignment.Center){Checkbox(checked,{checked=it})}
+    OutlinedTextField(value,{value=it},Modifier.weight(1f).height(style.heightFor()),singleLine=true,shape=LocalCubeStyle.current.shape,colors=OutlinedTextFieldDefaults.colors(focusedContainerColor=LocalCubeStyle.current.surfaceColor,unfocusedContainerColor=LocalCubeStyle.current.surfaceColor))
+    Button(onClick={d.onConfirm(checked,value)},modifier=Modifier.height(style.heightFor()),shape=CubeCornerShape){Text("OK")}
    }
   }
   is Cube.Data.Custom -> d.content()
@@ -269,10 +317,9 @@ data class Cube(
   }
  }
 }
-private class MatLeftMenuPositionProvider : PopupPositionProvider {
+private class MatLeftMenuPositionProvider(private val gapPx:Int) : PopupPositionProvider {
  override fun calculatePosition(anchorBounds:IntRect,windowSize:IntSize,layoutDirection:LayoutDirection,popupContentSize:IntSize):IntOffset {
-  val gap=(anchorBounds.width/6).coerceAtLeast(1)
-  val x=(anchorBounds.left-popupContentSize.width-gap).coerceIn(0,(windowSize.width-popupContentSize.width).coerceAtLeast(0))
+  val x=(anchorBounds.left-popupContentSize.width-gapPx).coerceIn(0,(windowSize.width-popupContentSize.width).coerceAtLeast(0))
   val y=(anchorBounds.top+(anchorBounds.height-popupContentSize.height)/2).coerceIn(0,(windowSize.height-popupContentSize.height).coerceAtLeast(0))
   return IntOffset(x,y)
  }

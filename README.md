@@ -8,11 +8,11 @@ The central rule: **functional structure determines the Cube hierarchy**. A Cube
 
 Real screenshots from the bundled `demo` Android app, captured on the Pixel 9 Pro emulator.
 
-| Main cube | Nested cubes | Fullscreen navigation |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/01-main.png" alt="Matreshka main cube with input fields, switches and sliders" width="260"> | <img src="docs/screenshots/02-nested.png" alt="Matreshka nested cubes with a background operation and retained inputs" width="260"> | <img src="docs/screenshots/03-fullscreen.png" alt="Inner cube expanded to fullscreen" width="260"> |
+| Initial screen | Map (light) | Controls (dark) | Cube tools |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/01-main.png" alt="Two collapsed cubes with built-in overflow controls" width="225"> | <img src="docs/screenshots/02-map.png" alt="Map cube in light theme" width="225"> | <img src="docs/screenshots/03-controls.png" alt="Controls cube in dark theme" width="225"> | <img src="docs/screenshots/04-cube-tools.png" alt="Mat tools popup anchored inside the primary button" width="225"> |
 
-The demo illustrates functional nesting, scrollable content, built-in title/menu controls, inputs, switches, responsive text and fullscreen Cube navigation.
+Both cubes start collapsed to their primary buttons. Each primary button and its three-dot menu share one rounded header; the menu is a native Mat control, not application content. Floating tool cells are intentionally smaller than the 1H header (6S = 3H/4), so the overlapping popup remains visibly separate. Open either cube to explore its content and switch its theme independently. The map is an offline illustration; the controls include an input, action button, image and working sliders.
 
 ## Repository
 

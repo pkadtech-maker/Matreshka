@@ -8,11 +8,11 @@ The central rule: **functional structure determines the Cube hierarchy**. A Cube
 
 Real screenshots from the bundled `demo` Android app, captured on the Pixel 9 Pro emulator.
 
-| Initial screen | Map (light) | Controls (dark) | Cube tools |
+| Both cubes В· light | Both cubes В· dark | Cube tools В· light | Cube tools В· dark |
 |:---:|:---:|:---:|:---:|
-| <img src="docs/screenshots/01-main.png" alt="Two collapsed cubes with built-in overflow controls" width="225"> | <img src="docs/screenshots/02-map.png" alt="Map cube in light theme" width="225"> | <img src="docs/screenshots/03-controls.png" alt="Controls cube in dark theme" width="225"> | <img src="docs/screenshots/04-cube-tools.png" alt="Mat tools popup anchored inside the primary button" width="225"> |
+| <img src="docs/screenshots/01-main.webp" alt="Both cubes expanded with light themes and the compact Controls tool menu" width="225"> | <img src="docs/screenshots/02-map.webp" alt="Both cubes expanded with dark themes and the compact Controls tool menu" width="225"> | <img src="docs/screenshots/03-controls.webp" alt="Light theme with Map collapsed, Controls expanded, and Map cube tools open" width="225"> | <img src="docs/screenshots/04-cube-tools.webp" alt="Dark map expanded, Controls collapsed, and Controls cube tools open" width="225"> |
 
-Both cubes start collapsed to their primary buttons. Each primary button and its three-dot menu share one rounded header; the menu is a native Mat control, not application content. Floating tool cells are intentionally smaller than the 1H header (6S = 3H/4), so the overlapping popup remains visibly separate. Open either cube to explore its content and switch its theme independently. The map is an offline illustration; the controls include an input, action button, image and working sliders.
+The demo starts with both cubes collapsed to their primary buttons. The supplied screenshots show manually expanded light/dark variants and cube-tool menus. Each primary button and its three-dot menu share one rounded header; the menu is a native Mat control, not application content. Floating tool cells are intentionally smaller than the 1H header (6S = 3H/4), so the overlapping popup remains visibly separate. Open either cube to explore its content and switch its theme independently. The map is an offline illustration; the controls include an input, action button, image and working sliders.
 
 ## Repository
 

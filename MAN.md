@@ -1,7 +1,7 @@
 # Matreshka 0.1.0
 Functional hierarchy first: derive the initial cube tree from application functions, not screens. The AI chooses initial composition and visual defaults. Move, add or remove cubes without rewriting unrelated UI or business logic.
 Cube is the sole public functional UI element. Stable unique names are independent of parent and position. Mat, Action, Data and Format are configuration types. A mat is optional; a button-only cube has no mat. Actions either invoke a named cube or run a background operation. Services remain independent of UI lifecycle.
-Mats support window/fullscreen, size, position, color, transparency (0 opaque), collapse by tap/swipe. Default order: title, button, data, children; configurable. Return restores caller state. Text shrinks before wrapping. Controls fill available width except checkbox/input/confirm row.
+Mats support window/fullscreen, size, position, color, transparency (0 opaque), collapse by deliberate title tap or menu control. Default order: title, button, data, children; configurable. Return restores caller state. Text shrinks before wrapping. Controls fill available width except checkbox/input/confirm row.
 
 
 ## Functional structure versus controls
@@ -38,3 +38,7 @@ Theme is a library-level design context, not a Cube function. Wrap the applicati
 The wrapper supplies Material 3 colors to controls and a consistent background/content color. Cubes with unspecified Mat colors inherit these theme colors; explicit Mat colors always take precedence. In light mode, inherited child surfaces continue to lighten 30% toward white. In dark mode, inherited child surfaces lighten only 9% to preserve a dark visual hierarchy and readable floating menus. Built-in header/navigation icons use theme-aware contrast. Custom widgets can consume `LocalCubeStyle.current` and Material 3 colors as before.
 
 The Matreshka library does not persist the user's choice: the application owns the dark-mode setting and may store or export it with its own configuration.
+
+## Scroll takes priority over title gestures
+
+Vertical drags belong to the root scrolling container, including drags that begin on a Cube header. Do not attach a competing vertical-drag handler or call change.consume() on Mat titles. A deliberate tap still toggles collapse using Compose clickable; its standard touch slop cancels clicks when the parent recognizes a scroll. The overflow menu remains an explicit alternative for collapsing/expanding. Swipe-to-collapse on the title is intentionally disabled: it previously intercepted scroll and could produce accidental toggles. This rule applies to all apps using Matreshka and should not be duplicated in application business code.

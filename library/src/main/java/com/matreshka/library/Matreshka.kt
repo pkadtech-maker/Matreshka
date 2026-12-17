@@ -3,7 +3,6 @@ package com.matreshka.library
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -14,7 +13,6 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -171,10 +169,10 @@ data class Cube(
   Column(base.onSizeChanged { if(expanded) expandedHeight=it.height }.animateContentSize().then(if(top) Modifier.verticalScroll(rememberScrollState()) else Modifier),verticalArrangement=Arrangement.spacedBy(6.dp)) {
    val header: @Composable ()->Unit = {
     if(c.title!=null || m?.collapsible==true) {
-     val gesture=if(m?.collapsible==true && !forced) Modifier.clickable { setExpanded(!expanded) }.pointerInput(Unit){
-      var dy=0f
-      detectVerticalDragGestures(onDragStart={dy=0f},onVerticalDrag={change,amount->change.consume();dy+=amount},onDragEnd={if(dy>30.dp.toPx()) setExpanded(true) else if(dy< -30.dp.toPx()) setExpanded(false)})
-     } else Modifier
+     // Root verticalScroll must win vertical drags, even if they begin on a Mat title.
+     // Use Compose clickable for a deliberate tap (its built-in touch slop cancels
+     // a click when the parent scroll takes over). Never consume drag events here.
+     val gesture=if(m?.collapsible==true && !forced) Modifier.clickable { setExpanded(!expanded) } else Modifier
      Fit(c.title ?: c.name,c.format,gesture.padding(8.dp),color=style.contentColor)
     }
    }

@@ -44,6 +44,8 @@ data class CubeStyle(
  val dark: Boolean = false, val rowHeight: Dp = DefaultRowHeight
 ) {
  fun heightFor(units: Int = 1): Dp { require(units >= 1); return rowHeight * units }
+ /** Local Custom actions are visually subordinate to a full-height Cube Action. */
+ val customActionHeight: Dp get() = rowHeight * 0.7f
  /** Shared spacing module S = H/8; every visible gap and padding is N*S. */
  val spacingUnit: Dp get() = rowHeight / 8f
  fun spaceFor(units: Int = 1): Dp { require(units >= 0); return spacingUnit * units }
@@ -54,6 +56,23 @@ data class CubeStyle(
 
 val LocalCubeStyle = compositionLocalOf { CubeStyle() }
 private val LocalMatreshkaDark = compositionLocalOf { false }
+
+/** Optional style helper for application-owned Cube.Data.Custom actions.
+ * The visible button is 0.7H; keep a minimum 48dp allocation for touch accessibility.
+ */
+@Composable fun CustomActionButton(
+ onClick:()->Unit, enabled:Boolean=true, modifier:Modifier=Modifier,
+ compact:Boolean=false, shape:androidx.compose.ui.graphics.Shape=ButtonDefaults.shape,
+ content:@Composable RowScope.()->Unit
+){
+ val style=LocalCubeStyle.current
+ Box(modifier.then(if(compact)Modifier else Modifier.fillMaxWidth()).heightIn(min=maxOf(style.customActionHeight,48.dp)),contentAlignment=Alignment.Center){
+  Button(onClick=onClick,enabled=enabled,
+   modifier=Modifier.then(if(compact)Modifier else Modifier.fillMaxWidth()).height(style.customActionHeight),
+   shape=shape,contentPadding=PaddingValues(horizontal=style.spaceFor(2),vertical=0.dp),
+   content=content)
+ }
+}
 
 /** Library-owned light/dark color schemes for nested Matreshka cubes. */
 @Composable fun MatreshkaTheme(dark:Boolean=false, content:@Composable ()->Unit) {

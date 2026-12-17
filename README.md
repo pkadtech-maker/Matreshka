@@ -80,3 +80,4 @@ Then add `implementation(project(":library"))` to that app's module dependencies
 ## Status
 
 **0.1.0 — experimental.** The library is currently consumed directly from source, not published to Maven Central. See [MAN.md](MAN.md) for the complete behavioral contract. APIs may evolve during real-device testing.
+Custom action styling: use the optional "CustomActionButton" helper inside Cube.Data.Custom; visible height is 70% of the primary Cube Action (touch allocation at least 48 dp).

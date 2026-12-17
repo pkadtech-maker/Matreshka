@@ -25,6 +25,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.matreshka.library.CustomActionButton
 import com.matreshka.library.Cube
 import com.matreshka.library.LocalCubeStyle
 import com.matreshka.library.MatreshkaTheme
@@ -81,11 +82,7 @@ private fun Demo() {
                                     unfocusedContainerColor = style.surfaceColor
                                 )
                             )
-                            Button(
-                                onClick = { submitted = input.trim() },
-                                modifier = Modifier.fillMaxWidth().height(style.heightFor()),
-                                shape = style.shape
-                            ) { Text("Apply") }
+                            CustomActionButton(onClick = { submitted = input.trim() }, shape = style.shape) { Text("Apply") }
                             if (submitted.isNotEmpty()) Box(Modifier.fillMaxWidth().height(style.heightFor()),contentAlignment=Alignment.CenterStart) { Text("Hello, " + submitted, maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                             Image(
                                 painter = painterResource(R.drawable.demo_landscape),

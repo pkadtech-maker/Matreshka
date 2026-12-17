@@ -1,7 +1,7 @@
 # Agent instructions
 Read MAN.md before designing any application UI. Derive the cube tree from functional requirements. Use Cube exclusively as the public UI building block. Preserve stable names and independent business logic.
 
-Mandatory vertical grid: use LocalCubeStyle.current.heightFor(N) for every standard and Custom control (N is a positive integer). Standard rows use 1H; larger panels use 2H, 3H, 4H, etc. Use the shared H across themes and nesting, never arbitrary per-widget heights. Round growing content up without clipping; respect accessibility and viewport constraints. See MAN.md, Modular vertical sizing.
+Mandatory vertical grid: use LocalCubeStyle.current.heightFor(N) for standard and Custom controls (N is a positive integer), except local Custom action buttons: use library CustomActionButton / CubeStyle.customActionHeight (visible 0.70H, minimum 48 dp touch allocation). Main Cube Action stays 1H; paired rows remain 1H. Standard rows use 1H; larger panels use 2H, 3H, 4H, etc. Use the shared H across themes and nesting, never arbitrary per-widget heights. Round growing content up without clipping; respect accessibility and viewport constraints. See MAN.md, Modular vertical sizing.
 
 Mandatory spacing grid: S = H / 8 (7 dp at default H = 56 dp). In all standard and Custom UI use LocalCubeStyle.current.spaceFor(N), where N is an integer, for margins, padding, gaps and popup offsets. Default adjacent controls and container padding to 1S; functional group gaps to 2S. Do not introduce arbitrary dp constants for visible spacing. Keep spacing tied to H across dark/light themes and nested Cubes. See MAN.md, Modular spacing.
 

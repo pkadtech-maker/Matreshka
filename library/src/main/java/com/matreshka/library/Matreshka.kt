@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -12,6 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -113,7 +123,9 @@ data class Cube(
  val data: List<Data> = emptyList(),
  val children: List<Cube> = emptyList(),
  val order: List<Part> = Part.entries.toList(),
- val format: Format = Format()
+ val format: Format = Format(),
+ val visible: Boolean = true,
+ val editable: Boolean = true
 ) {
  enum class Part { TITLE, BUTTON, DATA, CHILDREN }
  data class Format(val font: FontFamily = FontFamily.Default, val align: TextAlign = TextAlign.Start, val minSp: Int = 10, val maxSp: Int = 20)
@@ -123,12 +135,76 @@ data class Cube(
   init { require((target != null) xor (background != null)) }
  }
  sealed interface Data {
-  data class Label(val value: () -> String): Data
-  data class Input(val label: String, val initial: String = "", val onChange: (String)->Unit = {}): Data
-  data class Confirm(val label: String, val onConfirm: (Boolean,String)->Unit): Data
-  data class Custom(val content: @Composable ()->Unit): Data
+  val name: String?
+  val visible: Boolean
+  val editable: Boolean
+  data class Label(override val name:String?=null, override val visible:Boolean=true, override val editable:Boolean=true, val value: () -> String): Data
+  data class Input(val label: String, val initial: String = "", override val name:String?=null, override val visible:Boolean=true, override val editable:Boolean=true, val onChange: (String)->Unit = {}): Data
+  data class Confirm(val label: String, override val name:String?=null, override val visible:Boolean=true, override val editable:Boolean=true, val onConfirm: (Boolean,String)->Unit): Data
+  data class Custom(override val name:String?=null, override val visible:Boolean=true, override val editable:Boolean=true, val content: @Composable ()->Unit): Data
  }
- @Composable fun Show() {
+ /** Presentation state only. The app owns editing mode and storage; business state remains independent. */
+ @Stable class LayoutState(initial:String="", private val onChanged:(String)->Unit={}){
+  var editing by mutableStateOf(false)
+  private val visibility=mutableStateMapOf<String,Boolean>()
+  private val orders=mutableStateMapOf<String,List<String>>()
+  private data class SavedLayout(val visibility:Map<String,Boolean>,val orders:Map<String,List<String>>)
+  companion object {
+   private fun decode(serialized:String):SavedLayout {
+    val json=JSONObject(serialized)
+    require(json.getInt("version")==1) { "Unsupported Matreshka layout version" }
+    val v=json.getJSONObject("visibility")
+    val o=json.getJSONObject("orders")
+    val restoredVisibility=v.keys().asSequence().associateWith{key->
+     v.get(key) as? Boolean ?: error("Invalid layout visibility")
+    }
+    val restoredOrders=o.keys().asSequence().associateWith{group->
+     val list=o.getJSONArray(group)
+     (0 until list.length()).map{index->
+      list.get(index) as? String ?: error("Invalid layout order")
+     }.distinct()
+    }
+    return SavedLayout(restoredVisibility,restoredOrders)
+   }
+   /** Strict validation for portable backups, without modifying existing layout. */
+   fun validate(serialized:String){decode(serialized)}
+  }
+  init {
+   if(initial.isNotBlank())runCatching{
+    val restored=decode(initial)
+    visibility.putAll(restored.visibility);orders.putAll(restored.orders)
+   }
+  }
+  /** Restores presentation state only; invalid input leaves the current layout untouched. */
+  fun restore(serialized:String){
+   val restored=decode(serialized)
+   visibility.clear();visibility.putAll(restored.visibility)
+   orders.clear();orders.putAll(restored.orders)
+   editing=false
+   changed()
+  }
+  internal fun isVisible(id:String,default:Boolean,editable:Boolean)=if(editable)visibility[id] ?: default else default
+  internal fun setVisible(id:String,value:Boolean){visibility[id]=value;changed()}
+  internal fun ordered(group:String,ids:List<String>):List<String>{
+   val previous=orders[group].orEmpty().filter{it in ids}.distinct()
+   return previous+ids.filter{it !in previous}
+  }
+  internal fun move(group:String,ids:List<String>,id:String,target:String):Boolean{
+   val order=ordered(group,ids).toMutableList()
+   val from=order.indexOf(id);val to=order.indexOf(target)
+   if(from<0 || to<0 || from==to)return false
+   order.removeAt(from);order.add(to,id)
+   orders[group]=order;changed();return true
+  }
+  fun serialize():String=JSONObject().apply{
+   put("version",1)
+   put("visibility",JSONObject().apply{visibility.forEach{(id,value)->put(id,value)}})
+   put("orders",JSONObject().apply{orders.forEach{(group,ids)->put(group,JSONArray(ids))}})
+  }.toString()
+  fun reset(){visibility.clear();orders.clear();changed()}
+  private fun changed(){onChanged(serialize())}
+ }
+ @Composable fun Show(layout:LayoutState?=null) {
   val registry = linkedMapOf<String,Cube>()
   fun register(c: Cube) { require(registry.put(c.name,c)==null) { "Duplicate cube: "+c.name }; c.children.forEach(::register) }
   register(this)
@@ -149,7 +225,7 @@ data class Cube(
    holder.SaveableStateProvider(current.name) {
     Column(Modifier.fillMaxSize()) {
      if(stack.isNotEmpty() && current.mat==null) TextButton(onClick=back,modifier=Modifier.height(LocalCubeStyle.current.heightFor())){ Text("Back") }
-     Box(Modifier.weight(1f).fillMaxWidth()) { Render(current,open,override,true,back=if(stack.isNotEmpty()) back else null,viewportPx=viewportPx,states=states) }
+     Box(Modifier.weight(1f).fillMaxWidth()) { Render(current,open,override,true,back=if(stack.isNotEmpty()) back else null,viewportPx=viewportPx,states=states,layout=layout) }
     }
    }
   }
@@ -175,13 +251,13 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
   BasicText(value,style=style.copy(fontSize=size.sp),softWrap=size==f.minSp)
  }
 }
-@Composable private fun Render(c:Cube, open:(Cube.Action)->Unit, override:Boolean?=null, top:Boolean=false, back:(()->Unit)?=null, viewportPx:Int=0, states:MutableMap<String,Boolean>) {
- val content: @Composable ()->Unit = { RenderBody(c,open,override,top,back,viewportPx,states) }
+@Composable private fun Render(c:Cube, open:(Cube.Action)->Unit, override:Boolean?=null, top:Boolean=false, back:(()->Unit)?=null, viewportPx:Int=0, states:MutableMap<String,Boolean>, layout:Cube.LayoutState?=null, editTools:(@Composable (CubeStyle,Color)->Unit)?=null, shown:Boolean=true) {
+ val content: @Composable ()->Unit = { RenderBody(c,open,override,top,back,viewportPx,states,layout,editTools,shown) }
  val dark=c.mat?.dark
  if(dark!=null) CubeThemeScope(dark,content) else content()
 }
 
-@Composable private fun RenderBody(c:Cube, open:(Cube.Action)->Unit, override:Boolean?=null, top:Boolean=false, back:(()->Unit)?=null, viewportPx:Int=0, states:MutableMap<String,Boolean>) {
+@Composable private fun RenderBody(c:Cube, open:(Cube.Action)->Unit, override:Boolean?=null, top:Boolean=false, back:(()->Unit)?=null, viewportPx:Int=0, states:MutableMap<String,Boolean>, layout:Cube.LayoutState?, editTools:(@Composable (CubeStyle,Color)->Unit)?, shown:Boolean) {
  val m=c.mat
  val inherited=LocalCubeStyle.current
  val style=inherited.copy(
@@ -193,7 +269,8 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
  val forced=top && back!=null && (override ?: m?.fullscreen ?: false)
  val expanded=forced || (states[c.name] ?: m?.initiallyExpanded ?: true)
  val setExpanded:(Boolean)->Unit={ if(!forced) states[c.name]=it }
- val collapsibleChildren=c.children.filter { it.mat?.let { mat -> mat.collapsible || mat.collapseToButton } == true }
+ val editing=layout?.editing==true
+ val collapsibleChildren=c.children.filter { (editing || (layout?.isVisible(cubeId(it),it.visible,it.editable) ?: it.visible)) && it.mat?.let { mat -> mat.collapsible || mat.collapseToButton } == true }
  val anyChildExpanded=collapsibleChildren.any { states[it.name] ?: it.mat?.initiallyExpanded ?: true }
  val showGroup=expanded && when(m?.collapseControl) {
   Cube.ExpandControl.ALWAYS -> collapsibleChildren.isNotEmpty()
@@ -232,15 +309,16 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
     Modifier.fillMaxWidth().then(if(primaryHeader) Modifier.clip(style.shape).background(MaterialTheme.colorScheme.primary) else Modifier),
     verticalAlignment=Alignment.CenterVertically
    ) {
+    if(editTools!=null) editTools(style,if(primaryHeader)MaterialTheme.colorScheme.onPrimary else style.contentColor)
     if(primaryHeader) {
      Box(
       Modifier.weight(1f).height(style.heightFor()).clickable { setExpanded(!expanded) }
        .padding(horizontal=style.spaceFor(2)),
       contentAlignment=Alignment.CenterStart
      ) {
-      Fit(c.title ?: c.name,c.format,color=MaterialTheme.colorScheme.onPrimary)
+      Fit(c.title ?: c.name,c.format,color=MaterialTheme.colorScheme.onPrimary.copy(alpha=if(shown)1f else .45f))
      }
-    } else Box(Modifier.weight(1f)) { if(Cube.Part.TITLE in c.order) header() }
+    } else Box(Modifier.weight(1f).alpha(if(shown)1f else .45f)) { if(Cube.Part.TITLE in c.order) header() }
     val headerInk=if(primaryHeader) MaterialTheme.colorScheme.onPrimary else style.contentColor
     if(((m.collapsible || m.collapseToButton) && !forced) || showGroup || showExpand || back!=null) {
      var menuOpen by remember { mutableStateOf(false) }
@@ -281,18 +359,135 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
      }
     }
    }
+   if(m==null && editTools!=null){
+    Row(Modifier.fillMaxWidth().heightIn(min=style.heightFor()),verticalAlignment=Alignment.CenterVertically){
+     editTools(style,style.contentColor);Box(Modifier.weight(1f).alpha(if(shown)1f else .45f)){Fit(c.title ?: c.name,c.format)}
+    }
+   }
    for(part in c.order.distinct()) {
-    if(part==Cube.Part.TITLE) { if(m==null) header() }
+    if(part==Cube.Part.TITLE) { if(m==null && editTools==null) header() }
     else if(expanded) when(part) {
      Cube.Part.BUTTON -> c.button?.let { a -> Button(onClick={open(a)},modifier=Modifier.fillMaxWidth().height(style.heightFor()),shape=CubeCornerShape){Fit(a.text,c.format)} }
-     Cube.Part.DATA -> c.data.forEachIndexed { i,d -> key(i){ CompositionLocalProvider(LocalCubeStyle provides style) { RenderData(d,c.format) } } }
-     Cube.Part.CHILDREN -> c.children.forEach { child -> key(child.name){CompositionLocalProvider(LocalCubeStyle provides style) { Render(child,open,viewportPx=viewportPx,states=states) }} }
+     Cube.Part.DATA -> CompositionLocalProvider(LocalCubeStyle provides style) { RenderDataGroup(c,layout) }
+     Cube.Part.CHILDREN -> CompositionLocalProvider(LocalCubeStyle provides style) { RenderChildGroup(c,layout,open,viewportPx,states) }
      else -> Unit
     }
    }
   }
  }
 }
+/** Stable identities: cubes are global; data is scoped to the owning Mat. */
+private fun cubeId(c:Cube)="cube:"+c.name
+private fun dataId(c:Cube,d:Cube.Data,index:Int)="data:"+c.name.length+":"+c.name+":"+(d.name?.let{"name:"+it} ?: "index:"+index)
+private fun groupId(c:Cube,part:Cube.Part)=c.name.length.toString()+":"+c.name+":"+part.name
+
+/** A drag is local to this specific sibling group; there is no cross-group drop target. */
+private class SiblingDrag {
+ private data class Bounds(val top:Float,val height:Float)
+ private val bounds=mutableMapOf<String,Bounds>()
+ private var pointerY=0f
+ private var dragging:String?=null
+ fun record(id:String,top:Float,height:Float){bounds[id]=Bounds(top,height)}
+ fun start(id:String,y:Float){dragging=id;pointerY=y}
+ fun end(){dragging=null}
+ fun drag(id:String,dy:Float,ids:List<String>,threshold:Float,move:(String)->Boolean){
+  if(dragging!=id)return
+  pointerY+=dy
+  val index=ids.indexOf(id)
+  if(index<0 || dy==0f)return
+  val candidate=ids.getOrNull(index+if(dy>0f)1 else -1) ?: return
+  val b=bounds[candidate] ?: return
+  val line=b.top+minOf(b.height/2f,threshold)
+  if((dy>0 && pointerY>line)||(dy<0 && pointerY<line))move(candidate)
+ }
+}
+
+@Composable private fun EditTools(
+ id:String, label:String, visible:Boolean, style:CubeStyle, group:SiblingDrag, ids:List<String>,
+ onVisible:(Boolean)->Unit,onMove:(String)->Boolean,ink:Color=style.contentColor
+){
+ val latestIds by rememberUpdatedState(ids)
+ val latestMove by rememberUpdatedState(onMove)
+ var handleTop by remember { mutableFloatStateOf(0f) }
+ val threshold=with(LocalDensity.current){style.heightFor().toPx()/2f}
+ val index=ids.indexOf(id)
+ val actions=buildList {
+  if(index>0)add(CustomAccessibilityAction("Move up"){latestIds.getOrNull(latestIds.indexOf(id)-1)?.let{latestMove(it)} ?: false})
+  if(index>=0 && index<ids.lastIndex)add(CustomAccessibilityAction("Move down"){latestIds.getOrNull(latestIds.indexOf(id)+1)?.let{latestMove(it)} ?: false})
+ }
+ Row(Modifier.height(style.heightFor()),verticalAlignment=Alignment.CenterVertically){
+  Box(Modifier.size(style.heightFor()),contentAlignment=Alignment.Center){
+   Switch(checked=visible,onCheckedChange=onVisible,modifier=Modifier.semantics{contentDescription="Show "+label})
+  }
+  Box(Modifier.size(style.heightFor()).onGloballyPositioned{handleTop=it.positionInRoot().y}
+    .semantics{contentDescription="Reorder "+label;customActions=actions}
+    .pointerInput(id,group,threshold){
+     detectDragGestures(onDragStart={group.start(id,handleTop+it.y)},onDragEnd={group.end()},onDragCancel={group.end()}){change,amount->
+      change.consume();group.drag(id,amount.y,latestIds,threshold,latestMove)
+     }
+    },contentAlignment=Alignment.Center){
+   Canvas(Modifier.size(20.dp)){
+    for(y in listOf(.25f,.5f,.75f))drawLine(ink,Offset(size.width*.16f,size.height*y),Offset(size.width*.84f,size.height*y),2.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
+   }
+  }
+ }
+}
+
+@Composable private fun RenderDataGroup(c:Cube,layout:Cube.LayoutState?){
+ val groupKey=groupId(c,Cube.Part.DATA)
+ val entries=c.data.mapIndexed{i,d->dataId(c,d,i) to d}
+ require(entries.map{it.first}.distinct().size==entries.size){"Duplicate data name on "+c.name}
+ val byId=entries.toMap()
+ val ids=layout?.ordered(groupKey,entries.map{it.first}) ?: entries.map{it.first}
+ val editing=layout?.editing==true
+ val tracker=remember(groupKey){SiblingDrag()}
+ val holder=rememberSaveableStateHolder()
+ val style=LocalCubeStyle.current
+ ids.forEach{id->
+  val d=byId.getValue(id)
+  val visible=layout?.isVisible(id,d.visible,d.editable) ?: d.visible
+  if(visible || editing && d.editable)key(id){
+   holder.SaveableStateProvider(id){
+    if(editing && d.editable){
+     Row(Modifier.fillMaxWidth().onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())},verticalAlignment=Alignment.Top){
+      EditTools(id,d.name ?: "data item",visible,style,tracker,ids,{layout.setVisible(id,it)},{target->layout.move(groupKey,ids,id,target)})
+      Column(Modifier.weight(1f).alpha(if(visible)1f else .45f),verticalArrangement=Arrangement.spacedBy(style.spaceFor())){RenderData(d,c.format)}
+     }
+    }else if(editing)Column(Modifier.fillMaxWidth().onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())},verticalArrangement=Arrangement.spacedBy(style.spaceFor())){RenderData(d,c.format)} else RenderData(d,c.format)
+   }
+  }
+ }
+}
+
+@Composable private fun RenderChildGroup(c:Cube,layout:Cube.LayoutState?,open:(Cube.Action)->Unit,viewportPx:Int,states:MutableMap<String,Boolean>){
+ val groupKey=groupId(c,Cube.Part.CHILDREN)
+ val entries=c.children.associateBy(::cubeId)
+ val ids=layout?.ordered(groupKey,entries.keys.toList()) ?: entries.keys.toList()
+ val editing=layout?.editing==true
+ val tracker=remember(groupKey){SiblingDrag()}
+ val holder=rememberSaveableStateHolder()
+ val style=LocalCubeStyle.current
+ ids.forEach{id->
+  val child=entries.getValue(id)
+  val visible=layout?.isVisible(id,child.visible,child.editable) ?: child.visible
+  if(visible || editing && child.editable)key(id){
+   holder.SaveableStateProvider(id){
+    if(editing && child.editable){
+     val tools:@Composable (CubeStyle,Color)->Unit = {childStyle,ink->EditTools(id,child.title ?: child.name,visible,childStyle,tracker,ids,{layout.setVisible(id,it)},{target->layout.move(groupKey,ids,id,target)},ink)}
+     Box(Modifier.fillMaxWidth().onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())}){
+      Render(child,open,viewportPx=viewportPx,states=states,layout=layout,editTools=tools,shown=visible)
+     }
+    }else {
+     // Record protected, visible siblings as drop positions as well; they cannot be hidden or dragged directly.
+     Box(Modifier.fillMaxWidth().then(if(editing)Modifier.onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())}else Modifier)){
+      Render(child,open,viewportPx=viewportPx,states=states,layout=layout)
+     }
+    }
+   }
+  }
+ }
+}
+
 @Composable private fun RenderData(d:Cube.Data,f:Cube.Format) {
  val style=LocalCubeStyle.current
  when(d) {

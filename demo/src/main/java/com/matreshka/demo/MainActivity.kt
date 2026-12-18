@@ -46,6 +46,9 @@ private fun Demo() {
     var submitted by rememberSaveable { mutableStateOf("") }
     var brightness by rememberSaveable { mutableFloatStateOf(75f) }
     var scale by rememberSaveable { mutableFloatStateOf(3f) }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val prefs = remember(context) { context.getSharedPreferences("matreshka_demo_layout", android.content.Context.MODE_PRIVATE) }
+    val layout = remember(prefs) { Cube.LayoutState(prefs.getString("layout","").orEmpty()) { prefs.edit().putString("layout",it).apply() } }
 
     MatreshkaTheme {
         Cube(
@@ -56,10 +59,14 @@ private fun Demo() {
                     title = "Map",
                     mat = Cube.Mat(dark = mapDark, initiallyExpanded = false, collapseToButton = true, expandControl = Cube.ExpandControl.ALWAYS),
                     data = listOf(
-                        Cube.Data.Custom {
-                            ThemeSwitch(mapDark) { mapDark = it }
-                            DemoMap()
-                        }
+                        Cube.Data.Custom(name="map_theme") { ThemeSwitch(mapDark) { mapDark = it } },
+                        Cube.Data.Custom(name="map_view") { DemoMap() }
+                    ),
+                    children = listOf(
+                        Cube(name="map_layers",title="Layers",mat=Cube.Mat(collapsible=true,initiallyExpanded=false),
+                            data=listOf(Cube.Data.Label(name="base_map") {"Base map"},Cube.Data.Label(name="marker") {"Location marker"})),
+                        Cube(name="map_status",title="Map status",mat=Cube.Mat(collapsible=true,initiallyExpanded=false),
+                            data=listOf(Cube.Data.Label(name="status") {"Map ready"}))
                     )
                 ),
                 Cube(
@@ -67,8 +74,8 @@ private fun Demo() {
                     title = "Controls",
                     mat = Cube.Mat(dark = controlsDark, initiallyExpanded = false, collapseToButton = true, expandControl = Cube.ExpandControl.ALWAYS),
                     data = listOf(
-                        Cube.Data.Custom {
-                            ThemeSwitch(controlsDark) { controlsDark = it }
+                        Cube.Data.Custom(name="controls_theme") { ThemeSwitch(controlsDark) { controlsDark = it } },
+                        Cube.Data.Custom(name="name_input") {
                             val style = LocalCubeStyle.current
                             OutlinedTextField(
                                 value = input,
@@ -82,8 +89,17 @@ private fun Demo() {
                                     unfocusedContainerColor = style.surfaceColor
                                 )
                             )
-                            CustomActionButton(onClick = { submitted = input.trim() }, shape = style.shape) { Text("Apply") }
-                            if (submitted.isNotEmpty()) Box(Modifier.fillMaxWidth().height(style.heightFor()),contentAlignment=Alignment.CenterStart) { Text("Hello, " + submitted, maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                        },
+                        Cube.Data.Custom(name="apply_name") {
+                            CustomActionButton(onClick = { submitted = input.trim() }, shape = LocalCubeStyle.current.shape) { Text("Apply") }
+                        },
+                        Cube.Data.Custom(name="greeting") {
+                            Box(Modifier.fillMaxWidth().height(LocalCubeStyle.current.heightFor()),contentAlignment=Alignment.CenterStart) {
+                                Text(if(submitted.isNotEmpty()) "Hello, " + submitted else "Name not submitted",maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        },
+                        Cube.Data.Custom(name="landscape") {
+                            val style = LocalCubeStyle.current
                             Image(
                                 painter = painterResource(R.drawable.demo_landscape),
                                 contentDescription = "Mountain landscape",
@@ -94,15 +110,31 @@ private fun Demo() {
                                     .clip(style.shape)
                                     .background(style.surfaceColor)
                             )
-                            SliderRow("Brightness: " + brightness.toInt() + "%", brightness, { brightness = it }, 10f..100f)
-                            SliderRow("Image height: " + scale.toInt() + "x", scale, { scale = kotlin.math.round(it) }, 2f..5f, steps=2)
-                        }
+                        },
+                        Cube.Data.Custom(name="brightness") { SliderRow("Brightness: " + brightness.toInt() + "%", brightness, { brightness = it }, 10f..100f) },
+                        Cube.Data.Custom(name="image_height") { SliderRow("Image height: " + scale.toInt() + "x", scale, { scale = kotlin.math.round(it) }, 2f..5f, steps=2) }
                     )
+                ),
+                Cube(
+                    name="settings",title="General settings",editable=false,
+                    mat=Cube.Mat(collapsible=true,initiallyExpanded=false),
+                    data=listOf(Cube.Data.Custom(name="layout_editor",editable=false){
+                        val style=LocalCubeStyle.current
+                        Row(Modifier.fillMaxWidth().height(style.heightFor()),verticalAlignment=Alignment.CenterVertically){
+                            Text("Edit interface",Modifier.weight(1f))
+                            Switch(layout.editing,{layout.editing=it})
+                        }
+                        if(layout.editing) {
+                            Text("Show or hide items; drag handles reorder siblings only.")
+                            CustomActionButton(onClick={layout.reset()}){Text("Reset layout")}
+                        }
+                    })
                 )
             )
-        ).Show()
+        ).Show(layout)
     }
 }
+
 
 @Composable
 private fun ThemeSwitch(dark: Boolean, change: (Boolean) -> Unit) {

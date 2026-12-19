@@ -125,7 +125,7 @@ private fun Demo() {
                             Switch(layout.editing,{layout.editing=it})
                         }
                         if(layout.editing) {
-                            Text("Show or hide items; drag handles reorder siblings only.")
+                            Text("Show or hide items; arrows reorder siblings only.")
                             CustomActionButton(onClick={layout.reset()}){Text("Reset layout")}
                         }
                     })

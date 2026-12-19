@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -15,11 +14,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.ui.graphics.Color
@@ -290,13 +284,30 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
    .then(if(full && top) Modifier.fillMaxHeight() else if(top && m.height!=null) Modifier.fillMaxHeight(m.height.coerceIn(.1f,1f)) else Modifier)
    .clip(shape).background(style.backgroundColor.copy(alpha=1f-m.transparency.coerceIn(0,100)/100f)).padding(style.spaceFor())
   Column(base.onSizeChanged { if(expanded) expandedHeight=it.height }.animateContentSize().then(if(top) Modifier.verticalScroll(rememberScrollState()) else Modifier),verticalArrangement=Arrangement.spacedBy(style.spaceFor())) {
+   val primaryHeader=m?.collapseToButton==true && !forced
+   val canToggle=!forced && (m?.collapsible==true || m?.collapseToButton==true)
+   val headerInk=if(primaryHeader) MaterialTheme.colorScheme.onPrimary else style.contentColor
    val header: @Composable ()->Unit = {
     if(c.title!=null || m?.collapsible==true || m?.collapseToButton==true) {
-     // Root verticalScroll must win vertical drags, even if they begin on a Mat title.
-     // Use Compose clickable for a deliberate tap (its built-in touch slop cancels
-     // a click when the parent scroll takes over). Never consume drag events here.
-     val gesture=if(m?.collapsible==true && !forced) Modifier.clickable { setExpanded(!expanded) } else Modifier
-     Fit(c.title ?: c.name,c.format,gesture.heightOnGrid(style.rowHeight).padding(horizontal=style.spaceFor()),color=style.contentColor)
+     // A single click target lets the parent scroll take over vertical drags.
+     val gesture=if(canToggle) Modifier.clickable(onClickLabel=if(expanded) "Collapse cube" else "Expand contents") { setExpanded(!expanded) } else Modifier
+     Row(
+      gesture.fillMaxWidth().heightOnGrid(style.rowHeight)
+       .padding(start=style.spaceFor(if(primaryHeader) 2 else 1),end=style.spaceFor()),
+      horizontalArrangement=Arrangement.spacedBy(style.spaceFor()),
+      verticalAlignment=Alignment.CenterVertically
+     ) {
+      Fit(c.title ?: c.name,c.format,Modifier.weight(1f),color=headerInk)
+      if(canToggle) Canvas(Modifier.size(20.dp)) {
+       val dy=size.height * (if(expanded) .23f else -.23f)
+       drawPath(androidx.compose.ui.graphics.Path().apply {
+        moveTo(center.x,center.y-dy)
+        lineTo(size.width*.24f,center.y+dy)
+        lineTo(size.width*.76f,center.y+dy)
+        close()
+       },headerInk)
+      }
+     }
     }
    }
    // Floating popup visuals use 6S = 42dp, while primary controls remain 1H = 56dp.
@@ -304,23 +315,15 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
    val popupGapPx=with(LocalDensity.current) { style.popupGap.roundToPx() }
    // The primary button and its Mat tools are one header surface, not two sibling widgets.
    // Only the title area toggles expansion; the trailing overflow icon has its own click target.
-   val primaryHeader=m?.collapseToButton==true && !forced
+   if(editTools!=null) editTools(style,style.contentColor)
    if(m!=null) Row(
     Modifier.fillMaxWidth().then(if(primaryHeader) Modifier.clip(style.shape).background(MaterialTheme.colorScheme.primary) else Modifier),
     verticalAlignment=Alignment.CenterVertically
    ) {
-    if(editTools!=null) editTools(style,if(primaryHeader)MaterialTheme.colorScheme.onPrimary else style.contentColor)
-    if(primaryHeader) {
-     Box(
-      Modifier.weight(1f).height(style.heightFor()).clickable { setExpanded(!expanded) }
-       .padding(horizontal=style.spaceFor(2)),
-      contentAlignment=Alignment.CenterStart
-     ) {
-      Fit(c.title ?: c.name,c.format,color=MaterialTheme.colorScheme.onPrimary.copy(alpha=if(shown)1f else .45f))
-     }
-    } else Box(Modifier.weight(1f).alpha(if(shown)1f else .45f)) { if(Cube.Part.TITLE in c.order) header() }
-    val headerInk=if(primaryHeader) MaterialTheme.colorScheme.onPrimary else style.contentColor
-    if(((m.collapsible || m.collapseToButton) && !forced) || showGroup || showExpand || back!=null) {
+    Box(Modifier.weight(1f).alpha(if(shown)1f else .45f)) {
+     if(primaryHeader || Cube.Part.TITLE in c.order) header()
+    }
+    if(canToggle || showGroup || showExpand || back!=null) {
      var menuOpen by remember { mutableStateOf(false) }
      Box {
       IconButton(onClick={menuOpen=true},modifier=Modifier.size(style.heightFor())) {
@@ -335,7 +338,7 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
       ) {
        Surface(shape=style.shape,color=style.surfaceColor.copy(alpha=1f),tonalElevation=0.dp,shadowElevation=style.shadowElevation) {
        Row(Modifier.padding(horizontal=style.spaceFor()),verticalAlignment=Alignment.CenterVertically) {
-    if((m.collapsible || m.collapseToButton) && !forced) IconButton(onClick={menuOpen=false;setExpanded(!expanded)},modifier=Modifier.size(popupToolSize)) {
+    if(canToggle) IconButton(onClick={menuOpen=false;setExpanded(!expanded)},modifier=Modifier.size(popupToolSize)) {
      MatChevron(expanded,false,if(expanded) "Collapse cube" else "Expand contents")
     }
     if(showGroup) IconButton(onClick={menuOpen=false;collapsibleChildren.forEach { states[it.name]=!anyChildExpanded }},modifier=Modifier.size(popupToolSize)) {
@@ -361,7 +364,7 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
    }
    if(m==null && editTools!=null){
     Row(Modifier.fillMaxWidth().heightIn(min=style.heightFor()),verticalAlignment=Alignment.CenterVertically){
-     editTools(style,style.contentColor);Box(Modifier.weight(1f).alpha(if(shown)1f else .45f)){Fit(c.title ?: c.name,c.format)}
+     Box(Modifier.weight(1f).alpha(if(shown)1f else .45f)){Fit(c.title ?: c.name,c.format)}
     }
    }
    for(part in c.order.distinct()) {
@@ -381,58 +384,40 @@ private fun cubeId(c:Cube)="cube:"+c.name
 private fun dataId(c:Cube,d:Cube.Data,index:Int)="data:"+c.name.length+":"+c.name+":"+(d.name?.let{"name:"+it} ?: "index:"+index)
 private fun groupId(c:Cube,part:Cube.Part)=c.name.length.toString()+":"+c.name+":"+part.name
 
-/** A drag is local to this specific sibling group; there is no cross-group drop target. */
-private class SiblingDrag {
- private data class Bounds(val top:Float,val height:Float)
- private val bounds=mutableMapOf<String,Bounds>()
- private var pointerY=0f
- private var dragging:String?=null
- fun record(id:String,top:Float,height:Float){bounds[id]=Bounds(top,height)}
- fun start(id:String,y:Float){dragging=id;pointerY=y}
- fun end(){dragging=null}
- fun drag(id:String,dy:Float,ids:List<String>,threshold:Float,move:(String)->Boolean){
-  if(dragging!=id)return
-  pointerY+=dy
-  val index=ids.indexOf(id)
-  if(index<0 || dy==0f)return
-  val candidate=ids.getOrNull(index+if(dy>0f)1 else -1) ?: return
-  val b=bounds[candidate] ?: return
-  val line=b.top+minOf(b.height/2f,threshold)
-  if((dy>0 && pointerY>line)||(dy<0 && pointerY<line))move(candidate)
- }
-}
-
+/** Reorder only within the owning sibling group. No pointer tracking or drag interception. */
 @Composable private fun EditTools(
- id:String, label:String, visible:Boolean, style:CubeStyle, group:SiblingDrag, ids:List<String>,
+ id:String,label:String,visible:Boolean,style:CubeStyle,ids:List<String>,
  onVisible:(Boolean)->Unit,onMove:(String)->Boolean,ink:Color=style.contentColor
 ){
- val latestIds by rememberUpdatedState(ids)
- val latestMove by rememberUpdatedState(onMove)
- var handleTop by remember { mutableFloatStateOf(0f) }
- val threshold=with(LocalDensity.current){style.heightFor().toPx()/2f}
  val index=ids.indexOf(id)
- val actions=buildList {
-  if(index>0)add(CustomAccessibilityAction("Move up"){latestIds.getOrNull(latestIds.indexOf(id)-1)?.let{latestMove(it)} ?: false})
-  if(index>=0 && index<ids.lastIndex)add(CustomAccessibilityAction("Move down"){latestIds.getOrNull(latestIds.indexOf(id)+1)?.let{latestMove(it)} ?: false})
- }
- Row(Modifier.height(style.heightFor()),verticalAlignment=Alignment.CenterVertically){
+ val up=ids.getOrNull(index-1).takeIf{index>0}
+ val down=ids.getOrNull(index+1).takeIf{index>=0}
+ Row(Modifier.fillMaxWidth().height(style.heightFor()),verticalAlignment=Alignment.CenterVertically){
   Box(Modifier.size(style.heightFor()),contentAlignment=Alignment.Center){
    Switch(checked=visible,onCheckedChange=onVisible,modifier=Modifier.semantics{contentDescription="Show "+label})
   }
-  Box(Modifier.size(style.heightFor()).onGloballyPositioned{handleTop=it.positionInRoot().y}
-    .semantics{contentDescription="Reorder "+label;customActions=actions}
-    .pointerInput(id,group,threshold){
-     detectDragGestures(onDragStart={group.start(id,handleTop+it.y)},onDragEnd={group.end()},onDragCancel={group.end()}){change,amount->
-      change.consume();group.drag(id,amount.y,latestIds,threshold,latestMove)
-     }
-    },contentAlignment=Alignment.Center){
-   Canvas(Modifier.size(20.dp)){
-    for(y in listOf(.25f,.5f,.75f))drawLine(ink,Offset(size.width*.16f,size.height*y),Offset(size.width*.84f,size.height*y),2.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
-   }
-  }
+  Spacer(Modifier.weight(1f))
+  ReorderArrow(up=true,enabled=up!=null,label=label,style=style,ink=ink){up?.let{onMove(it)}}
+  ReorderArrow(up=false,enabled=down!=null,label=label,style=style,ink=ink){down?.let{onMove(it)}}
  }
 }
 
+@Composable private fun ReorderArrow(up:Boolean,enabled:Boolean,label:String,style:CubeStyle,ink:Color,onClick:()->Unit){
+ IconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(style.heightFor()).semantics{contentDescription=(if(up)"Move up " else "Move down ")+label}){
+  Canvas(Modifier.size(20.dp)){
+   val color=if(enabled)ink else ink.copy(alpha=ink.alpha*.3f)
+   val tip=size.height*(if(up).20f else .80f)
+   val end=size.height*(if(up).80f else .20f)
+   val wing=size.height*(if(up).46f else .54f)
+   val centerX=size.width*.5f
+   val width=2.dp.toPx()
+   val cap=androidx.compose.ui.graphics.StrokeCap.Round
+   drawLine(color,Offset(centerX,end),Offset(centerX,tip),width,cap=cap)
+   drawLine(color,Offset(size.width*.23f,wing),Offset(centerX,tip),width,cap=cap)
+   drawLine(color,Offset(size.width*.77f,wing),Offset(centerX,tip),width,cap=cap)
+  }
+ }
+}
 @Composable private fun RenderDataGroup(c:Cube,layout:Cube.LayoutState?){
  val groupKey=groupId(c,Cube.Part.DATA)
  val entries=c.data.mapIndexed{i,d->dataId(c,d,i) to d}
@@ -440,7 +425,6 @@ private class SiblingDrag {
  val byId=entries.toMap()
  val ids=layout?.ordered(groupKey,entries.map{it.first}) ?: entries.map{it.first}
  val editing=layout?.editing==true
- val tracker=remember(groupKey){SiblingDrag()}
  val holder=rememberSaveableStateHolder()
  val style=LocalCubeStyle.current
  ids.forEach{id->
@@ -449,11 +433,11 @@ private class SiblingDrag {
   if(visible || editing && d.editable)key(id){
    holder.SaveableStateProvider(id){
     if(editing && d.editable){
-     Row(Modifier.fillMaxWidth().onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())},verticalAlignment=Alignment.Top){
-      EditTools(id,d.name ?: "data item",visible,style,tracker,ids,{layout.setVisible(id,it)},{target->layout.move(groupKey,ids,id,target)})
-      Column(Modifier.weight(1f).alpha(if(visible)1f else .45f),verticalArrangement=Arrangement.spacedBy(style.spaceFor())){RenderData(d,c.format)}
+     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(style.spaceFor())){
+      EditTools(id,d.name ?: "data item",visible,style,ids,{layout.setVisible(id,it)},{target->layout.move(groupKey,ids,id,target)})
+      Column(Modifier.fillMaxWidth().alpha(if(visible)1f else .45f),verticalArrangement=Arrangement.spacedBy(style.spaceFor())){RenderData(d,c.format)}
      }
-    }else if(editing)Column(Modifier.fillMaxWidth().onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())},verticalArrangement=Arrangement.spacedBy(style.spaceFor())){RenderData(d,c.format)} else RenderData(d,c.format)
+    }else RenderData(d,c.format)
    }
   }
  }
@@ -464,7 +448,6 @@ private class SiblingDrag {
  val entries=c.children.associateBy(::cubeId)
  val ids=layout?.ordered(groupKey,entries.keys.toList()) ?: entries.keys.toList()
  val editing=layout?.editing==true
- val tracker=remember(groupKey){SiblingDrag()}
  val holder=rememberSaveableStateHolder()
  val style=LocalCubeStyle.current
  ids.forEach{id->
@@ -473,13 +456,13 @@ private class SiblingDrag {
   if(visible || editing && child.editable)key(id){
    holder.SaveableStateProvider(id){
     if(editing && child.editable){
-     val tools:@Composable (CubeStyle,Color)->Unit = {childStyle,ink->EditTools(id,child.title ?: child.name,visible,childStyle,tracker,ids,{layout.setVisible(id,it)},{target->layout.move(groupKey,ids,id,target)},ink)}
-     Box(Modifier.fillMaxWidth().onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())}){
+     val tools:@Composable (CubeStyle,Color)->Unit = {childStyle,ink->EditTools(id,child.title ?: child.name,visible,childStyle,ids,{layout.setVisible(id,it)},{target->layout.move(groupKey,ids,id,target)},ink)}
+     Box(Modifier.fillMaxWidth()){
       Render(child,open,viewportPx=viewportPx,states=states,layout=layout,editTools=tools,shown=visible)
      }
     }else {
-     // Record protected, visible siblings as drop positions as well; they cannot be hidden or dragged directly.
-     Box(Modifier.fillMaxWidth().then(if(editing)Modifier.onGloballyPositioned{tracker.record(id,it.positionInRoot().y,it.size.height.toFloat())}else Modifier)){
+     // Protected siblings remain visible and cannot be hidden or directly reordered.
+     Box(Modifier.fillMaxWidth()){
       Render(child,open,viewportPx=viewportPx,states=states,layout=layout)
      }
     }

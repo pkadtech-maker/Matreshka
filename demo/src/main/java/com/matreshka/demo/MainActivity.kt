@@ -124,6 +124,10 @@ private fun Demo() {
                             Text("Edit interface",Modifier.weight(1f))
                             Switch(layout.editing,{layout.editing=it})
                         }
+                        Row(Modifier.fillMaxWidth().height(style.heightFor()),verticalAlignment=Alignment.CenterVertically){
+                            Text("Open cubes in separate windows",Modifier.weight(1f))
+                            Switch(layout.openInWindow,{layout.setWindowMode(it)})
+                        }
                         if(layout.editing) {
                             Text("Show or hide items; arrows reorder siblings only.")
                             CustomActionButton(onClick={layout.reset()}){Text("Reset layout")}

@@ -124,7 +124,7 @@ data class Cube(
  enum class Part { TITLE, BUTTON, DATA, CHILDREN }
  data class Format(val font: FontFamily = FontFamily.Default, val align: TextAlign = TextAlign.Start, val minSp: Int = 10, val maxSp: Int = 20)
  enum class ExpandControl { AUTO, ALWAYS, NEVER }
- data class Mat(val fullscreen: Boolean = false, val width: Float = 1f, val height: Float? = null, val position: Alignment = Alignment.TopCenter, val color: Color = Color.Unspecified, val transparency: Int = 0, val collapsible: Boolean = false, val initiallyExpanded: Boolean = true, val expandControl: ExpandControl = ExpandControl.AUTO, val collapseControl: ExpandControl = ExpandControl.AUTO, val dark: Boolean? = null, val collapseToButton: Boolean = false)
+  data class Mat(val fullscreen: Boolean = false, val width: Float = 1f, val height: Float? = null, val position: Alignment = Alignment.TopCenter, val color: Color = Color.Unspecified, val transparency: Int = 0, val collapsible: Boolean = false, val initiallyExpanded: Boolean = true, val expandControl: ExpandControl = ExpandControl.AUTO, val collapseControl: ExpandControl = ExpandControl.AUTO, val dark: Boolean? = null, val collapseToButton: Boolean = false)
  data class Action(val text: String, val target: String? = null, val background: (suspend () -> Unit)? = null, val fullscreen: Boolean? = null) {
   init { require((target != null) xor (background != null)) }
  }
@@ -142,7 +142,8 @@ data class Cube(
   var editing by mutableStateOf(false)
   private val visibility=mutableStateMapOf<String,Boolean>()
   private val orders=mutableStateMapOf<String,List<String>>()
-  private data class SavedLayout(val visibility:Map<String,Boolean>,val orders:Map<String,List<String>>)
+  var openInWindow by mutableStateOf(false);private set
+  private data class SavedLayout(val visibility:Map<String,Boolean>,val orders:Map<String,List<String>>,val openInWindow:Boolean)
   companion object {
    private fun decode(serialized:String):SavedLayout {
     val json=JSONObject(serialized)
@@ -158,7 +159,8 @@ data class Cube(
       list.get(index) as? String ?: error("Invalid layout order")
      }.distinct()
     }
-    return SavedLayout(restoredVisibility,restoredOrders)
+    val window=if(json.has("openInWindow"))json.get("openInWindow") as? Boolean ?: error("Invalid window mode") else false
+    return SavedLayout(restoredVisibility,restoredOrders,window)
    }
    /** Strict validation for portable backups, without modifying existing layout. */
    fun validate(serialized:String){decode(serialized)}
@@ -166,7 +168,7 @@ data class Cube(
   init {
    if(initial.isNotBlank())runCatching{
     val restored=decode(initial)
-    visibility.putAll(restored.visibility);orders.putAll(restored.orders)
+    visibility.putAll(restored.visibility);orders.putAll(restored.orders);openInWindow=restored.openInWindow
    }
   }
   /** Restores presentation state only; invalid input leaves the current layout untouched. */
@@ -174,11 +176,13 @@ data class Cube(
    val restored=decode(serialized)
    visibility.clear();visibility.putAll(restored.visibility)
    orders.clear();orders.putAll(restored.orders)
+   openInWindow=restored.openInWindow
    editing=false
    changed()
   }
   internal fun isVisible(id:String,default:Boolean,editable:Boolean)=if(editable)visibility[id] ?: default else default
   internal fun setVisible(id:String,value:Boolean){visibility[id]=value;changed()}
+  fun setWindowMode(value:Boolean){if(openInWindow!=value){openInWindow=value;changed()}}
   internal fun ordered(group:String,ids:List<String>):List<String>{
    val previous=orders[group].orEmpty().filter{it in ids}.distinct()
    return previous+ids.filter{it !in previous}
@@ -194,8 +198,9 @@ data class Cube(
    put("version",1)
    put("visibility",JSONObject().apply{visibility.forEach{(id,value)->put(id,value)}})
    put("orders",JSONObject().apply{orders.forEach{(group,ids)->put(group,JSONArray(ids))}})
+    put("openInWindow",openInWindow)
   }.toString()
-  fun reset(){visibility.clear();orders.clear();changed()}
+  fun reset(){visibility.clear();orders.clear();openInWindow=false;changed()}
   private fun changed(){onChanged(serialize())}
  }
  @Composable fun Show(layout:LayoutState?=null) {
@@ -218,7 +223,7 @@ data class Cube(
    val viewportPx=with(LocalDensity.current){maxHeight.roundToPx()}
    holder.SaveableStateProvider(current.name) {
     Column(Modifier.fillMaxSize()) {
-     if(stack.isNotEmpty() && current.mat==null) TextButton(onClick=back,modifier=Modifier.height(LocalCubeStyle.current.heightFor())){ Text("Back") }
+     if(stack.isNotEmpty()) TextButton(onClick=back,modifier=Modifier.height(LocalCubeStyle.current.heightFor()).fillMaxWidth()){ Text("Back") }
      Box(Modifier.weight(1f).fillMaxWidth()) { Render(current,open,override,true,back=if(stack.isNotEmpty()) back else null,viewportPx=viewportPx,states=states,layout=layout) }
     }
    }
@@ -261,10 +266,12 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
   textAlignment=c.format.align
  )
  val forced=top && back!=null && (override ?: m?.fullscreen ?: false)
- val expanded=forced || (states[c.name] ?: m?.initiallyExpanded ?: true)
- val setExpanded:(Boolean)->Unit={ if(!forced) states[c.name]=it }
  val editing=layout?.editing==true
- val collapsibleChildren=c.children.filter { (editing || (layout?.isVisible(cubeId(it),it.visible,it.editable) ?: it.visible)) && it.mat?.let { mat -> mat.collapsible || mat.collapseToButton } == true }
+ val windowLauncher=!top && !editing && m!=null && layout?.openInWindow==true
+ val expanded=!windowLauncher && (forced || (states[c.name] ?: m?.initiallyExpanded ?: true))
+ val setExpanded:(Boolean)->Unit={ if(!forced && !windowLauncher) states[c.name]=it }
+ val openWindow:()->Unit={open(Cube.Action("Open window",c.name,fullscreen=true))}
+ val collapsibleChildren=c.children.filter { (editing || (layout?.isVisible(cubeId(it),it.visible,it.editable) ?: it.visible)) && it.mat?.let { mat -> mat.collapsible || mat.collapseToButton } == true && (editing || layout?.openInWindow!=true) }
  val anyChildExpanded=collapsibleChildren.any { states[it.name] ?: it.mat?.initiallyExpanded ?: true }
  val showGroup=expanded && when(m?.collapseControl) {
   Cube.ExpandControl.ALWAYS -> collapsibleChildren.isNotEmpty()
@@ -272,11 +279,11 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
   else -> false
  }
  var expandedHeight by rememberSaveable(c.name){mutableStateOf(0)}
- val showExpand = !top && when(m?.expandControl) {
+ val showExpand = windowLauncher || (!top && when(m?.expandControl) {
   Cube.ExpandControl.ALWAYS -> true
   Cube.ExpandControl.AUTO -> viewportPx>0 && expandedHeight>viewportPx*0.75f
   else -> false
- }
+ })
  val full=override ?: m?.fullscreen ?: false
  val shape=CubeCornerShape
  Box(Modifier.fillMaxWidth().then(if(top) Modifier.fillMaxHeight() else Modifier),contentAlignment=m?.position ?: Alignment.TopCenter) {
@@ -285,12 +292,12 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
    .clip(shape).background(style.backgroundColor.copy(alpha=1f-m.transparency.coerceIn(0,100)/100f)).padding(style.spaceFor())
   Column(base.onSizeChanged { if(expanded) expandedHeight=it.height }.animateContentSize().then(if(top) Modifier.verticalScroll(rememberScrollState()) else Modifier),verticalArrangement=Arrangement.spacedBy(style.spaceFor())) {
    val primaryHeader=m?.collapseToButton==true && !forced
-   val canToggle=!forced && (m?.collapsible==true || m?.collapseToButton==true)
+   val canToggle=!forced && !windowLauncher && (m?.collapsible==true || m?.collapseToButton==true)
    val headerInk=if(primaryHeader) MaterialTheme.colorScheme.onPrimary else style.contentColor
    val header: @Composable ()->Unit = {
-    if(c.title!=null || m?.collapsible==true || m?.collapseToButton==true) {
+    if(c.title!=null || m?.collapsible==true || m?.collapseToButton==true || windowLauncher) {
      // A single click target lets the parent scroll take over vertical drags.
-     val gesture=if(canToggle) Modifier.clickable(onClickLabel=if(expanded) "Collapse cube" else "Expand contents") { setExpanded(!expanded) } else Modifier
+     val gesture=if(windowLauncher) Modifier.clickable(onClickLabel="Open cube in separate window",onClick=openWindow) else if(canToggle) Modifier.clickable(onClickLabel=if(expanded) "Collapse cube" else "Expand contents") { setExpanded(!expanded) } else Modifier
      Row(
       gesture.fillMaxWidth().heightOnGrid(style.rowHeight)
        .padding(start=style.spaceFor(if(primaryHeader) 2 else 1),end=style.spaceFor()),
@@ -298,7 +305,12 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
       verticalAlignment=Alignment.CenterVertically
      ) {
       Fit(c.title ?: c.name,c.format,Modifier.weight(1f),color=headerInk)
-      if(canToggle) Canvas(Modifier.size(20.dp)) {
+      if(windowLauncher) Canvas(Modifier.size(20.dp).semantics{contentDescription="Open separate window"}){
+        val x=size.width;val y=size.height
+        drawLine(headerInk,Offset(x*.35f,y*.2f),Offset(x*.7f,y*.5f),2.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(headerInk,Offset(x*.7f,y*.5f),Offset(x*.35f,y*.8f),2.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
+       }
+       if(canToggle) Canvas(Modifier.size(20.dp)) {
        val dy=size.height * (if(expanded) .23f else -.23f)
        drawPath(androidx.compose.ui.graphics.Path().apply {
         moveTo(center.x,center.y-dy)
@@ -321,7 +333,7 @@ private fun Modifier.heightOnGrid(unit: Dp): Modifier = layout { measurable, con
     verticalAlignment=Alignment.CenterVertically
    ) {
     Box(Modifier.weight(1f).alpha(if(shown)1f else .45f)) {
-     if(primaryHeader || Cube.Part.TITLE in c.order) header()
+     if(primaryHeader || windowLauncher || Cube.Part.TITLE in c.order) header()
     }
     if(canToggle || showGroup || showExpand || back!=null) {
      var menuOpen by remember { mutableStateOf(false) }

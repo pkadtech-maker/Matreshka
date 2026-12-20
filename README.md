@@ -81,3 +81,7 @@ Then add `implementation(project(":library"))` to that app's module dependencies
 
 **0.1.0 — experimental.** The library is currently consumed directly from source, not published to Maven Central. See [MAN.md](MAN.md) for the complete behavioral contract. APIs may evolve during real-device testing.
 Custom action styling: use the optional "CustomActionButton" helper inside Cube.Data.Custom; visible height is 70% of the primary Cube Action (touch allocation at least 48 dp).
+
+## Global navigation mode
+
+Configure the interface normally, hide unnecessary items and leave edit mode. Enable **Open cubes in separate windows** in General settings to navigate nested Mats as separate screens rather than expanding the parent scroll. Back returns to the previous view. The global preference persists with LayoutState JSON; turn it off to restore ordinary inline expansion.

@@ -5,6 +5,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -13,6 +14,7 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +31,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,6 +53,9 @@ data class CubeStyle(
  fun heightFor(units: Int = 1): Dp { require(units >= 1); return rowHeight * units }
  /** Local Custom actions are visually subordinate to a full-height Cube Action. */
  val customActionHeight: Dp get() = rowHeight * 0.7f
+ /** Edit-mode tools are visually half a normal row. */
+ val editorToolHeight: Dp get() = spaceFor(4)
+ val editorToolTouchHeight: Dp get() = maxOf(editorToolHeight,48.dp)
  /** Shared spacing module S = H/8; every visible gap and padding is N*S. */
  val spacingUnit: Dp get() = rowHeight / 8f
  fun spaceFor(units: Int = 1): Dp { require(units >= 0); return spacingUnit * units }
@@ -404,9 +410,11 @@ private fun groupId(c:Cube,part:Cube.Part)=c.name.length.toString()+":"+c.name+"
  val index=ids.indexOf(id)
  val up=ids.getOrNull(index-1).takeIf{index>0}
  val down=ids.getOrNull(index+1).takeIf{index>=0}
- Row(Modifier.fillMaxWidth().height(style.heightFor()),verticalAlignment=Alignment.CenterVertically){
-  Box(Modifier.size(style.heightFor()),contentAlignment=Alignment.Center){
-   Switch(checked=visible,onCheckedChange=onVisible,modifier=Modifier.semantics{contentDescription="Show "+label})
+ Row(Modifier.fillMaxWidth().height(style.editorToolTouchHeight),verticalAlignment=Alignment.CenterVertically){
+  Box(Modifier.size(style.editorToolTouchHeight)
+   .toggleable(value=visible,role=Role.Switch,onValueChange=onVisible)
+   .semantics{contentDescription="Show "+label},contentAlignment=Alignment.Center){
+   Switch(checked=visible,onCheckedChange=null,modifier=Modifier.scale(.5f))
   }
   Spacer(Modifier.weight(1f))
   ReorderArrow(up=true,enabled=up!=null,label=label,style=style,ink=ink){up?.let{onMove(it)}}
@@ -415,14 +423,14 @@ private fun groupId(c:Cube,part:Cube.Part)=c.name.length.toString()+":"+c.name+"
 }
 
 @Composable private fun ReorderArrow(up:Boolean,enabled:Boolean,label:String,style:CubeStyle,ink:Color,onClick:()->Unit){
- IconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(style.heightFor()).semantics{contentDescription=(if(up)"Move up " else "Move down ")+label}){
-  Canvas(Modifier.size(20.dp)){
+ IconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(style.editorToolTouchHeight).semantics{contentDescription=(if(up)"Move up " else "Move down ")+label}){
+  Canvas(Modifier.size(10.dp)){
    val color=if(enabled)ink else ink.copy(alpha=ink.alpha*.3f)
    val tip=size.height*(if(up).20f else .80f)
    val end=size.height*(if(up).80f else .20f)
    val wing=size.height*(if(up).46f else .54f)
    val centerX=size.width*.5f
-   val width=2.dp.toPx()
+   val width=1.dp.toPx()
    val cap=androidx.compose.ui.graphics.StrokeCap.Round
    drawLine(color,Offset(centerX,end),Offset(centerX,tip),width,cap=cap)
    drawLine(color,Offset(size.width*.23f,wing),Offset(centerX,tip),width,cap=cap)
